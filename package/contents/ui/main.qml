@@ -3,9 +3,11 @@ import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.private.mpris as Mpris
 import org.kde.plasma.plasma5support as P5Support
+import org.kde.notificationmanager as NotificationManager
 
 PlasmoidItem {
     id: root
+    Component.onCompleted: lyricsDelay.start()
 
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     preferredRepresentation: compactRepresentation
@@ -22,6 +24,16 @@ PlasmoidItem {
 
     // No black pill: just the text, in the panel theme's colour.
     readonly property bool transparentBackground: Plasmoid.configuration.transparentBackground
+    readonly property bool glassBackground: Plasmoid.configuration.backgroundStyle === 1
+    readonly property real glassOpacity: Plasmoid.configuration.glassOpacity / 100
+    readonly property color glassTint: {
+        const custom = Plasmoid.configuration.customGlassTint || "";
+        if (Plasmoid.configuration.useCustomGlassTint && /^#[0-9a-fA-F]{6}$/.test(custom)) return custom;
+        return Plasmoid.configuration.glassTint === 1 ? "#1b2b3d"
+            : Plasmoid.configuration.glassTint === 2 ? "#30263a" : "#202329";
+    }
+    readonly property color glassColor: Qt.rgba(glassTint.r, glassTint.g, glassTint.b, glassOpacity)
+    readonly property color glassControlColor: Qt.rgba(glassTint.r, glassTint.g, glassTint.b, Math.min(0.9, glassOpacity + 0.25))
     // Reserve the expanded width in the panel (neighbours never move) instead of growing on hover.
     readonly property bool reserveSpace: Plasmoid.configuration.reserveSpace
 
@@ -33,10 +45,44 @@ PlasmoidItem {
     // ("player", "weather" or "calendar").
     property bool cardOpen: false
     property string cardMode: "player"
+    property bool keepPlayerOpen: false
+    property bool compactPlayer: false
 
     function openCard(mode) {
         cardMode = mode;
         cardOpen = true;
+    }
+    function cycleCardMode() {
+        cardMode = cardMode === "player" ? "weather"
+            : cardMode === "weather" ? "calendar" : "player";
+        cardOpen = true;
+    }
+    function toggleKeepPlayerOpen() {
+        if (keepPlayerOpen) {
+            keepPlayerOpen = false;
+            cardOpen = false;
+        } else {
+            cardMode = "player";
+            keepPlayerOpen = true;
+            cardOpen = true;
+        }
+    }
+    function switchToCompactPlayer() {
+        cardMode = "player";
+        keepPlayerOpen = true;
+        compactPlayer = true;
+        cardOpen = true;
+    }
+    function expandPlayer() {
+        compactPlayer = false;
+        keepPlayerOpen = true;
+        cardMode = "player";
+        cardOpen = true;
+    }
+    function hidePlayer() {
+        compactPlayer = false;
+        keepPlayerOpen = false;
+        cardOpen = false;
     }
 
     // --- Clock -----------------------------------------------------------
@@ -136,6 +182,214 @@ PlasmoidItem {
         id: mpris
     }
     readonly property var player: mpris.currentPlayer
+    onPlayerChanged: lyricsDelay.restart()
+    property var players: []
+    readonly property string currentPlayerId: {
+        const list = players;
+        const current = playerEntries.objectAt(mpris.currentIndex);
+        if (current && current.multiplexer) {
+            const followed = list.find(p => p.name === current.identity);
+            if (followed) return followed.id;
+        }
+        return String(mpris.currentIndex);
+    }
+    Instantiator {
+        id: playerEntries
+        model: mpris
+        delegate: QtObject {
+            readonly property int entryIndex: index
+            readonly property string identity: model.identity || ""
+            readonly property bool multiplexer: model.isMultiplexer === true
+        }
+        onObjectAdded: Qt.callLater(root.updatePlayers)
+        onObjectRemoved: Qt.callLater(root.updatePlayers)
+    }
+    function updatePlayers() {
+        const list = [];
+        for (let i = 0; i < playerEntries.count; ++i) {
+            const p = playerEntries.objectAt(i);
+            if (p && !p.multiplexer) list.push({ id: String(p.entryIndex), name: p.identity });
+        }
+        players = list;
+    }
+    function selectPlayer(id) { mpris.currentIndex = parseInt(id, 10); }
+    property var lyrics: []
+    property string lyricsKey: ""
+    readonly property string currentLyric: {
+        if (!Plasmoid.configuration.lyricsEnabled || !player || !lyrics.length) return "";
+        const position = player.position || 0;
+        let line = "";
+        for (let i = 0; i < lyrics.length && lyrics[i].time <= position + 300000; ++i) line = lyrics[i].text;
+        return line;
+    }
+    Timer { id: lyricsDelay; interval: 700; onTriggered: root.fetchLyrics() }
+    Connections {
+        target: root.player
+        ignoreUnknownSignals: true
+        function onTrackChanged() { lyricsDelay.restart(); }
+        function onArtistChanged() { lyricsDelay.restart(); }
+        function onLengthChanged() { lyricsDelay.restart(); }
+    }
+    Connections {
+        target: Plasmoid.configuration
+        function onLyricsEnabledChanged() { lyricsDelay.restart(); }
+    }
+    function parseLrc(text) {
+        const out = [];
+        for (const raw of (text || "").split("\n")) {
+            const m = /^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/.exec(raw.trim());
+            if (m) out.push({ time: (parseInt(m[1], 10) * 60 + parseFloat(m[2])) * 1e6, text: m[3].trim() });
+        }
+        return out;
+    }
+    function fetchLyrics() {
+        const title = player ? (player.track || "") : "";
+        const artist = player ? (player.artist || "") : "";
+        const key = artist + "\u0001" + title;
+        if (!Plasmoid.configuration.lyricsEnabled || !title) {
+            lyrics = [];
+            lyricsKey = "";
+            return;
+        }
+        if (key === lyricsKey) return;
+        lyricsKey = key;
+        lyrics = [];
+        const xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200 || root.lyricsKey !== key) return;
+            try {
+                const results = JSON.parse(xhr.responseText);
+                const seconds = (root.player && root.player.length || 0) / 1e6;
+                let best = null;
+                for (const result of results) {
+                    if (result.syncedLyrics && (!best || (seconds > 0
+                            && Math.abs(result.duration - seconds) < Math.abs(best.duration - seconds)))) best = result;
+                }
+                if (best && (seconds <= 0 || Math.abs(best.duration - seconds) <= 5)) {
+                    root.lyrics = root.parseLrc(best.syncedLyrics);
+                }
+            } catch (e) { }
+        };
+        let url = "https://lrclib.net/api/search?track_name=" + encodeURIComponent(title);
+        if (artist) url += "&artist_name=" + encodeURIComponent(artist);
+        xhr.open("GET", url);
+        xhr.setRequestHeader("Lrclib-Client", "plasma-island");
+        xhr.send();
+    }
+    // --- Notifications ---------------------------------------------------
+    NotificationManager.Notifications {
+        id: notifications
+        showExpired: false
+        showDismissed: false
+        showJobs: false
+        sortMode: NotificationManager.Notifications.SortByDate
+        groupMode: NotificationManager.Notifications.GroupDisabled
+    }
+    property bool notificationCaptureReady: false
+    property var seenNotifications: ({})
+    property var notificationQueue: []
+    property var currentNotificationToast: null
+    readonly property bool notificationToastActive: currentNotificationToast !== null
+
+    Timer {
+        interval: 1500
+        running: true
+        onTriggered: root.notificationCaptureReady = true
+    }
+    Timer {
+        id: notificationTimer
+        interval: Plasmoid.configuration.notificationDuration * 1000
+        onTriggered: root.finishNotificationToast()
+    }
+    Instantiator {
+        model: notifications
+        delegate: QtObject {
+            readonly property int row: index
+            readonly property var notificationId: model.notificationId
+            readonly property bool hasDefaultAction: model.hasDefaultAction || false
+            Component.onCompleted: root.captureNotification(this, model)
+        }
+    }
+
+    function captureNotification(entry, model) {
+        const id = String(entry.notificationId);
+        if (seenNotifications[id]) {
+            return;
+        }
+        seenNotifications[id] = true;
+        if (!Plasmoid.configuration.captureNotifications || !notificationCaptureReady
+                || model.type !== NotificationManager.Notifications.NotificationType) {
+            return;
+        }
+        const names = model.actionNames || [];
+        const labels = model.actionLabels || [];
+        const actions = [];
+        for (let i = 0; i < names.length && actions.length < 2; ++i) {
+            if (names[i] && names[i] !== "default" && labels[i]) {
+                actions.push({ name: names[i], label: labels[i] });
+            }
+        }
+        notificationQueue = notificationQueue.concat([{
+            entry: entry,
+            app: model.applicationName || "",
+            title: model.summary || model.applicationName || "",
+            body: model.body || "",
+            actions: actions,
+            icon: model.iconName || model.applicationIconName || "preferences-desktop-notification",
+            accent: model.urgency === NotificationManager.Notifications.CriticalUrgency ? "#ff453a" : ""
+        }]);
+        showNextNotification();
+    }
+    function notificationIndex(entry) {
+        try {
+            return entry && entry.row >= 0 ? notifications.index(entry.row, 0) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+    function expireNotification(entry) {
+        const idx = notificationIndex(entry);
+        if (idx) {
+            notifications.expire(idx);
+        }
+    }
+    function showNextNotification() {
+        if (currentNotificationToast || notificationQueue.length === 0) {
+            return;
+        }
+        currentNotificationToast = notificationQueue.shift();
+        notificationTimer.restart();
+    }
+    function finishNotificationToast() {
+        const toast = currentNotificationToast;
+        if (toast && toast.entry) {
+            expireNotification(toast.entry);
+        }
+        currentNotificationToast = null;
+        showNextNotification();
+    }
+    function activateNotificationToast() {
+        const toast = currentNotificationToast;
+        notificationTimer.stop();
+        const idx = toast ? notificationIndex(toast.entry) : null;
+        if (idx) {
+            if (toast.entry.hasDefaultAction) {
+                notifications.invokeDefaultAction(idx, NotificationManager.Notifications.Close);
+            } else {
+                notifications.expire(idx);
+            }
+        }
+        currentNotificationToast = null;
+        showNextNotification();
+    }
+    function activateNotificationAction(actionName) {
+        const toast = currentNotificationToast;
+        notificationTimer.stop();
+        const idx = toast ? notificationIndex(toast.entry) : null;
+        if (idx) notifications.invokeAction(idx, actionName, NotificationManager.Notifications.Close);
+        currentNotificationToast = null;
+        showNextNotification();
+    }
 
     compactRepresentation: Island { app: root }
     fullRepresentation: Item {}
@@ -144,7 +398,9 @@ PlasmoidItem {
     onExpandedChanged: {
         if (expanded) {
             expanded = false;
-            if (cardOpen) {
+            if (keepPlayerOpen || compactPlayer) {
+                hidePlayer();
+            } else if (cardOpen) {
                 cardOpen = false;
             } else {
                 openCard("player");

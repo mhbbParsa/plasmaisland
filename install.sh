@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 ./po/build.sh
-ID="io.github.luminarysrc.plasmaisland"
+ID="io.github.luminarysrc.plasmaisland.preview"
 
 if kpackagetool6 -t Plasma/Applet -l 2>/dev/null | grep -qx "$ID"; then
     kpackagetool6 -t Plasma/Applet -u package
@@ -15,5 +15,5 @@ if kpackagetool6 -t Plasma/Applet -l 2>/dev/null | grep -qx "$ID"; then
 else
     kpackagetool6 -t Plasma/Applet -i package
     echo
-    echo "Installed. Right-click your top panel → Add or Manage Widgets → search \"Plasma Island\"."
+    echo "Installed. Right-click your top panel → Add or Manage Widgets → search \"Plasma Island (Preview)\"."
 fi

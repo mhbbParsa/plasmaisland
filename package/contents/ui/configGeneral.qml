@@ -13,8 +13,19 @@ KCM.SimpleKCM {
     property alias cfg_showSeconds: secondsBox.checked
     property int cfg_clockFormat
     property int cfg_dateFormat
+    property int cfg_backgroundStyle
+    property alias cfg_glassOpacity: glassOpacityBox.value
+    property int cfg_glassTint
+    property alias cfg_useCustomGlassTint: customGlassTintBox.checked
+    property alias cfg_customGlassTint: customGlassTintField.text
     property alias cfg_size: sizeBox.value
     property alias cfg_showTrackToast: toastBox.checked
+    property int cfg_trackPreviewMode
+    property alias cfg_captureNotifications: notificationBox.checked
+    property int cfg_notificationPreviewMode
+    property alias cfg_notificationDuration: notificationDurationBox.value
+    property alias cfg_trackPreviewDuration: trackDurationBox.value
+    property alias cfg_lyricsEnabled: lyricsBox.checked
     property alias cfg_customTimeFormat: customTimeField.text
     property alias cfg_customDateFormat: customDateField.text
     property alias cfg_transparentBackground: transparentBox.checked
@@ -55,6 +66,27 @@ KCM.SimpleKCM {
         ListElement { label: "" }
         ListElement { label: "" }
     }
+    ListModel {
+        id: trackPreviewModel
+        ListElement { label: "" }
+        ListElement { label: "" }
+    }
+    ListModel {
+        id: notificationPreviewModel
+        ListElement { label: "" }
+        ListElement { label: "" }
+    }
+    ListModel {
+        id: backgroundStyleModel
+        ListElement { label: "" }
+        ListElement { label: "" }
+    }
+    ListModel {
+        id: glassTintModel
+        ListElement { label: "" }
+        ListElement { label: "" }
+        ListElement { label: "" }
+    }
 
     // A ComboBox keeps showing the old text of its current item when that item's label changes;
     // clearing and re-binding the index makes it read the new one.
@@ -76,9 +108,22 @@ KCM.SimpleKCM {
         }
         dateModel.setProperty(6, "label", t.tr("System short date") + " (" + loc.toString(now, Locale.ShortFormat) + ")");
         dateModel.setProperty(7, "label", t.tr("Custom"));
+        trackPreviewModel.setProperty(0, "label", t.tr("Inside the pill"));
+        trackPreviewModel.setProperty(1, "label", t.tr("Expanded player"));
+        notificationPreviewModel.setProperty(0, "label", t.tr("Morph into notification"));
+        notificationPreviewModel.setProperty(1, "label", t.tr("Compact inside the pill"));
+        backgroundStyleModel.setProperty(0, "label", t.tr("Solid black"));
+        backgroundStyleModel.setProperty(1, "label", t.tr("Liquid glass"));
+        glassTintModel.setProperty(0, "label", t.tr("Graphite"));
+        glassTintModel.setProperty(1, "label", t.tr("Cool blue"));
+        glassTintModel.setProperty(2, "label", t.tr("Violet"));
         refreshBox(languageBox, () => Math.max(0, page.languageCodes.indexOf(page.cfg_language)));
         refreshBox(clockBox, () => page.cfg_clockFormat);
         refreshBox(dateBox, () => page.cfg_dateFormat);
+        refreshBox(trackPreviewBox, () => page.cfg_trackPreviewMode);
+        refreshBox(notificationPreviewBox, () => page.cfg_notificationPreviewMode);
+        refreshBox(backgroundStyleBox, () => page.cfg_backgroundStyle);
+        refreshBox(glassTintBox, () => page.cfg_glassTint);
     }
     Component.onCompleted: retranslate()
     // Deferred: this handler can run before `t` and `loc` have picked up the new language.
@@ -123,6 +168,21 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: t.tr("Background:")
             text: t.tr("Transparent (text only, in the panel's colours)")
         }
+        QQC2.ComboBox {
+            id: backgroundStyleBox
+            Kirigami.FormData.label: t.tr("Card background:")
+            model: backgroundStyleModel
+            textRole: "label"
+            currentIndex: page.cfg_backgroundStyle
+            onActivated: index => page.cfg_backgroundStyle = index
+        }
+        QQC2.Label {
+            text: t.tr("Liquid glass uses a translucent tint. Adjust its opacity and colour below.")
+            opacity: 0.7
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+        }
         QQC2.CheckBox {
             id: reserveBox
             Kirigami.FormData.label: t.tr("Panel space:")
@@ -134,6 +194,39 @@ KCM.SimpleKCM {
             font: Kirigami.Theme.smallFont
             wrapMode: Text.WordWrap
             Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+        }
+        QQC2.SpinBox {
+            id: glassOpacityBox
+            Kirigami.FormData.label: t.tr("Tint opacity:")
+            from: 20
+            to: 90
+            stepSize: 5
+            value: 38
+            enabled: page.cfg_backgroundStyle === 1
+            textFromValue: (value, locale) => t.tr("%1%", value)
+            valueFromText: text => parseInt(text) || 38
+        }
+        QQC2.ComboBox {
+            id: glassTintBox
+            Kirigami.FormData.label: t.tr("Glass tint:")
+            model: glassTintModel
+            textRole: "label"
+            currentIndex: page.cfg_glassTint
+            enabled: page.cfg_backgroundStyle === 1 && !customGlassTintBox.checked
+            onActivated: index => page.cfg_glassTint = index
+        }
+        QQC2.CheckBox {
+            id: customGlassTintBox
+            Kirigami.FormData.label: t.tr("Custom tint:")
+            text: t.tr("Use a custom colour")
+            enabled: page.cfg_backgroundStyle === 1
+        }
+        QQC2.TextField {
+            id: customGlassTintField
+            Kirigami.FormData.label: t.tr("Tint colour:")
+            placeholderText: "#202329"
+            enabled: page.cfg_backgroundStyle === 1 && customGlassTintBox.checked
+            validator: RegularExpressionValidator { regularExpression: /^#[0-9A-Fa-f]{6}$/ }
         }
         QQC2.CheckBox {
             id: secondsBox
@@ -186,6 +279,69 @@ KCM.SimpleKCM {
             id: toastBox
             Kirigami.FormData.label: t.tr("Music:")
             text: t.tr("Briefly show each new track in the pill")
+        }
+        QQC2.ComboBox {
+            id: trackPreviewBox
+            Kirigami.FormData.label: t.tr("Preview style:")
+            model: trackPreviewModel
+            textRole: "label"
+            currentIndex: page.cfg_trackPreviewMode
+            enabled: toastBox.checked
+            onActivated: index => page.cfg_trackPreviewMode = index
+        }
+        QQC2.Label {
+            text: t.tr("Inside the pill replaces the clock briefly. Expanded player opens the full player card for the same duration.")
+            opacity: 0.7
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+        }
+        QQC2.SpinBox {
+            id: trackDurationBox
+            Kirigami.FormData.label: t.tr("Track preview duration:")
+            from: 2
+            to: 12
+            value: 4
+            enabled: toastBox.checked
+            textFromValue: (value, locale) => t.tr("%1 seconds", value)
+            valueFromText: text => parseInt(text) || 4
+        }
+        QQC2.CheckBox {
+            id: notificationBox
+            Kirigami.FormData.label: t.tr("Notifications:")
+            text: t.tr("Show new desktop notifications in the island")
+        }
+        QQC2.ComboBox {
+            id: notificationPreviewBox
+            Kirigami.FormData.label: t.tr("Notification preview:")
+            model: notificationPreviewModel
+            textRole: "label"
+            currentIndex: page.cfg_notificationPreviewMode
+            enabled: notificationBox.checked
+            onActivated: index => page.cfg_notificationPreviewMode = index
+        }
+        QQC2.SpinBox {
+            id: notificationDurationBox
+            Kirigami.FormData.label: t.tr("Notification duration:")
+            from: 2
+            to: 15
+            value: 5
+            enabled: notificationBox.checked
+            textFromValue: (value, locale) => t.tr("%1 seconds", value)
+            valueFromText: text => parseInt(text) || 5
+        }
+        QQC2.CheckBox {
+            id: lyricsBox
+            Kirigami.FormData.label: t.tr("Lyrics:")
+            text: t.tr("Look up synced lyrics from LRCLIB")
+        }
+        QQC2.Label {
+            visible: lyricsBox.checked
+            text: t.tr("LRCLIB receives the current track title and artist to find synced lyrics.")
+            opacity: 0.7
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
         }
     }
 }

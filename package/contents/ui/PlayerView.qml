@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.private.mpris as Mpris
+import org.kde.taskmanager as TaskManager
 
 // Now playing: art, title/artist, a seekable progress bar and transport controls.
 // Scroll over it to change the player's volume (Plasma shows its volume OSD).
@@ -12,16 +13,27 @@ Item {
     property real u: 1             // size multiplier
     property string language: ""  // "" = system
     property bool active: false    // true while this view is on screen
+    property var players: []
+    property string currentPlayerId: ""
+    property string currentLyric: ""
+    property bool keepOpen: false
+    property bool compactMode: false
     signal raiseRequested()
+    signal selectPlayer(string id)
+    signal keepOpenRequested()
+    signal compactRequested()
 
     Translator { id: t; language: view.language }
 
     readonly property bool hasTrack: !!player && (player.track || "") !== ""
     readonly property bool playing: !!player && player.playbackStatus === Mpris.PlaybackStatus.Playing
     readonly property bool canSeek: !!player && player.canSeek && player.length > 0
+    readonly property bool canControl: !!player && player.canControl
 
     implicitWidth: Math.round(360 * u)
-    implicitHeight: Math.round(152 * u)
+    implicitHeight: hasTrack
+        ? Math.max(Math.round(202 * u), playerContent.implicitHeight + 52 * u)
+        : Math.round(152 * u)
 
     // MPRIS only pushes the position on seeks, so poll it while visible and playing.
     Timer {
@@ -29,6 +41,34 @@ Item {
         repeat: true
         running: view.active && view.playing && !seekArea.pressed
         onTriggered: view.player.updatePosition()
+    }
+
+    // MPRIS Raise() often only marks the task as demanding attention. Plasma's task model
+    // can activate the matching window directly, including on Wayland.
+    TaskManager.TasksModel {
+        id: tasksModel
+        groupMode: TaskManager.TasksModel.GroupDisabled
+        // Search every window, including minimized windows on other virtual desktops.
+        filterByVirtualDesktop: false
+        filterByCurrentVirtualDesktop: false
+        filterByScreen: false
+        filterByActivity: false
+        filterMinimized: false
+        filterHidden: false
+    }
+    Repeater {
+        id: taskItems
+        model: tasksModel
+        delegate: Item {
+            required property int index
+            readonly property string appId: model.AppId || ""
+            readonly property string appName: model.AppName || ""
+            readonly property int appPid: model.AppPid || 0
+            readonly property string launcherUrl: model.LauncherUrlWithoutIcon || ""
+            visible: false
+            width: 0
+            height: 0
+        }
     }
 
     function formatTime(us) {
@@ -40,6 +80,38 @@ Item {
         const h = Math.floor(m / 60);
         const ss = String(s % 60).padStart(2, "0");
         return h > 0 ? h + ":" + String(m % 60).padStart(2, "0") + ":" + ss : m + ":" + ss;
+    }
+
+    function focusPlayer() {
+        const activePlayer = view.player;
+        if (!activePlayer) {
+            view.raiseRequested();
+            return;
+        }
+        view.raiseRequested();
+        // Close the applet popup first so its deactivation cannot steal focus back after
+        // Plasma activates the matching task.
+        Qt.callLater(() => {
+            const entry = (activePlayer.desktopEntry || "").toLowerCase().replace(/\.desktop$/, "");
+            const identity = (activePlayer.identity || "").toLowerCase();
+            const playerPid = Number(activePlayer.instancePid || activePlayer.kdePid || 0);
+            for (let i = 0; i < taskItems.count; i++) {
+                const task = taskItems.itemAt(i);
+                const appId = task.appId.toLowerCase().replace(/\.desktop$/, "");
+                const appName = task.appName.toLowerCase();
+                const launcher = task.launcherUrl.toLowerCase();
+                const identityMatches = identity && appName
+                    && (appName === identity || appName.includes(identity) || identity.includes(appName));
+                if ((playerPid && task.appPid === playerPid)
+                        || (entry && (appId === entry || launcher.includes(entry)))
+                        || identityMatches) {
+                    tasksModel.requestActivate(tasksModel.index(i, 0));
+                    return;
+                }
+            }
+            // No matching Plasma window was found; ask the MPRIS player as a fallback.
+            activePlayer.Raise();
+        });
     }
 
     WheelHandler {
@@ -77,6 +149,7 @@ Item {
 
     // --- Now playing -------------------------------------------------------
     ColumnLayout {
+        id: playerContent
         anchors.fill: parent
         anchors.margins: 14 * view.u
         spacing: 6 * view.u
@@ -115,19 +188,17 @@ Item {
                     asynchronous: true
                     visible: status === Image.Ready
                 }
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: !!view.player && view.player.canRaise
+                TapHandler {
+                    enabled: !!view.player
                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: {
-                        view.player.Raise();
-                        view.raiseRequested();
-                    }
+                    onTapped: view.focusPlayer()
                 }
             }
 
             ColumnLayout {
+                id: trackInfo
                 Layout.fillWidth: true
+                Layout.rightMargin: view.compactMode ? 0 : 68 * view.u
                 spacing: 2 * view.u
                 Text {
                     Layout.fillWidth: true
@@ -144,6 +215,37 @@ Item {
                     font.pixelSize: Math.round(13 * view.u)
                     font.weight: Font.Medium
                     elide: Text.ElideRight
+                }
+                TapHandler {
+                    enabled: !!view.player
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onTapped: view.focusPlayer()
+                }
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            Layout.preferredHeight: visible ? 24 * view.u : 0
+            spacing: 5 * view.u
+            visible: view.players.length > 1
+            Repeater {
+                model: view.players
+                delegate: Rectangle {
+                    required property var modelData
+                    width: Math.min(150 * view.u, label.implicitWidth + 14 * view.u)
+                    height: 22 * view.u
+                    radius: height / 2
+                    color: modelData.id === view.currentPlayerId ? "#245fa8" : "#34343a"
+                    Text {
+                        id: label
+                        anchors.centerIn: parent
+                        text: modelData.name
+                        color: "white"
+                        font.pixelSize: 10 * view.u
+                        elide: Text.ElideRight
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: view.selectPlayer(modelData.id) }
                 }
             }
         }
@@ -173,7 +275,7 @@ Item {
 
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width
+                        width: parent.width - 12 * view.u
                     height: (seekArea.containsMouse || seekArea.pressed ? 6 : 4) * view.u
                     radius: height / 2
                     color: "#333338"
@@ -217,10 +319,33 @@ Item {
             }
         }
 
+        Text {
+            Layout.fillWidth: true
+            visible: view.currentLyric !== ""
+            text: view.currentLyric
+            color: "#d5bb68"
+            font.pixelSize: Math.round(13 * view.u)
+            font.weight: Font.Medium
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            maximumLineCount: 1
+        }
+
         // Controls.
         RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 34 * view.u
+            Layout.fillWidth: true
+            spacing: 12 * view.u
+
+            ControlButton {
+                iconName: "media-playlist-shuffle"
+                size: Math.round(18 * view.u)
+                active: !!view.player && view.player.shuffle === Mpris.ShuffleStatus.On
+                visible: !!view.player
+                enabled: view.canControl
+                onClicked: view.player.shuffle = view.player.shuffle === Mpris.ShuffleStatus.On
+                    ? Mpris.ShuffleStatus.Off : Mpris.ShuffleStatus.On
+            }
+            Item { Layout.fillWidth: true }
 
             ControlButton {
                 iconName: "media-skip-backward-symbolic"
@@ -240,25 +365,85 @@ Item {
                 enabled: !!view.player && view.player.canGoNext
                 onClicked: view.player.Next()
             }
+            Item { Layout.fillWidth: true }
+            ControlButton {
+                iconName: "media-playlist-repeat"
+                size: Math.round(18 * view.u)
+                active: !!view.player && [Mpris.LoopStatus.Playlist, Mpris.LoopStatus.Track].indexOf(view.player.loopStatus) >= 0
+                visible: !!view.player
+                enabled: view.canControl
+                onClicked: {
+                    if (view.player.loopStatus === Mpris.LoopStatus.Unknown
+                            || view.player.loopStatus === Mpris.LoopStatus.None) {
+                        view.player.loopStatus = Mpris.LoopStatus.Playlist;
+                    } else if (view.player.loopStatus === Mpris.LoopStatus.Playlist) {
+                        view.player.loopStatus = Mpris.LoopStatus.Track;
+                    } else {
+                        view.player.loopStatus = Mpris.LoopStatus.None;
+                    }
+                }
+            }
+        }
+    }
+
+    Row {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 7 * view.u + 9
+        anchors.rightMargin: 7 * view.u + 7
+        z: 5
+        spacing: 4 * view.u
+        visible: view.hasTrack && !view.compactMode
+        ControlButton {
+            iconName: "pin"
+            size: Math.round(18 * view.u)
+            buttonBackground: true
+            iconOffsetX: -1
+            active: view.keepOpen
+            accessibleName: t.tr("Keep the expanded player open")
+            onClicked: view.keepOpenRequested()
+        }
+        ControlButton {
+            iconName: "window-minimize-pip"
+            size: Math.round(18 * view.u)
+            buttonBackground: true
+            iconOffsetX: -1
+            accessibleName: t.tr("Switch to compact player")
+            onClicked: view.compactRequested()
         }
     }
 
     component ControlButton: Item {
         id: btn
         property string iconName
+        property string accessibleName: ""
         property int size: 22
+        property bool active: false
+        property bool buttonBackground: false
+        property real iconOffsetX: 0
+        Accessible.name: btn.accessibleName
+        Accessible.role: Accessible.Button
         signal clicked()
         implicitWidth: size + Math.round(size * 0.45)
         implicitHeight: size + Math.round(size * 0.45)
         opacity: enabled ? 1 : 0.35
 
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            visible: btn.buttonBackground
+            color: area.containsMouse ? "#414149" : (btn.active ? "#2d3b4e" : "#25252a")
+            border.width: 1
+            border.color: "#48484f"
+        }
         Kirigami.Icon {
             anchors.centerIn: parent
+            anchors.horizontalCenterOffset: btn.iconOffsetX
             width: btn.size
             height: btn.size
             source: btn.iconName
             isMask: true
-            color: "white"
+            color: btn.active ? "#7ab8ff" : "white"
             scale: area.pressed ? 0.82 : (area.containsMouse ? 1.08 : 1)
             Behavior on scale { NumberAnimation { duration: 120 } }
         }

@@ -28,6 +28,18 @@ Item {
     readonly property bool wide: hovered || app.cardOpen
     readonly property bool playing: !!app.player && app.player.playbackStatus === Mpris.PlaybackStatus.Playing
     readonly property bool hasCity: app.weather.hasCity
+    readonly property bool inlineNotificationActive: app.notificationToastActive
+        && Plasmoid.configuration.notificationPreviewMode === 1
+    readonly property bool previewActive: toast || inlineNotificationActive
+    readonly property string notificationText: {
+        const n = app.currentNotificationToast;
+        if (!n) return "";
+        const title = n.title || n.app || "";
+        const body = String(n.body || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+        return title + (body && body !== title ? " — " + body : "");
+    }
+    readonly property var notificationAction: app.currentNotificationToast
+        && app.currentNotificationToast.actions.length ? app.currentNotificationToast.actions[0] : null
 
     readonly property real pillHeight: app.pillSize
     readonly property real fontSize: Math.round(pillHeight * 0.46)
@@ -35,7 +47,7 @@ Item {
     readonly property real gap: Math.round(pillHeight * 0.45)
 
     // Equalizer next to the time while playing (resting state only).
-    readonly property bool eqVisible: playing && !wide && !toast
+    readonly property bool eqVisible: playing && !wide && !previewActive
     readonly property real eqWidth: Math.round(fontSize * 0.95)
     readonly property real eqGap: Math.round(fontSize * 0.5)
 
@@ -43,6 +55,9 @@ Item {
     readonly property real sideWidth: Math.max(weatherRow.implicitWidth, dateLabel.implicitWidth)
     readonly property real restWidth: timeLabel.implicitWidth + 2 * pad + (eqVisible ? eqWidth + eqGap : 0)
     readonly property real wideWidth: timeLabel.implicitWidth + 2 * (sideWidth + gap) + 2 * pad
+    readonly property real notificationWidth: Math.max(wideWidth,
+        Math.min(pillHeight * 14, notificationLabel.implicitWidth + 2 * pad + pillHeight + gap
+                 + (notificationActionButton.visible ? notificationActionButton.width + gap * 0.5 : 0)))
 
     // By default the slot follows the pill: as narrow as the time at rest, growing as the pill
     // springs open. With "reserve space" it is always as wide as the open pill, so neighbouring
@@ -58,6 +73,7 @@ Item {
     property bool toast: false
     property string lastTrackKey: ""
     property bool toastArmed: false   // not in the first seconds after login/load
+    property bool previewOpenedCard: false
 
     function trackKey() {
         const p = app.player;
@@ -69,9 +85,23 @@ Item {
             return;
         }
         lastTrackKey = key;
-        if (!toastArmed || !Plasmoid.configuration.showTrackToast || wide) {
+        if (!toastArmed || !Plasmoid.configuration.showTrackToast) {
             return;
         }
+        toastTimer.stop();
+        expandedPreviewTimer.stop();
+        toast = false;
+        if (Plasmoid.configuration.trackPreviewMode === 1) {
+            previewOpenedCard = !app.cardOpen;
+            app.openCard("player");
+            expandedPreviewTimer.restart();
+            return;
+        }
+        if (previewOpenedCard) {
+            app.cardOpen = false;
+            previewOpenedCard = false;
+        }
+        if (wide) return;
         toast = true;
         toastTimer.restart();
     }
@@ -85,8 +115,16 @@ Item {
     }
     Timer {
         id: toastTimer
-        interval: 3500
+        interval: Plasmoid.configuration.trackPreviewDuration * 1000
         onTriggered: island.toast = false
+    }
+    Timer {
+        id: expandedPreviewTimer
+        interval: Plasmoid.configuration.trackPreviewDuration * 1000
+        onTriggered: {
+            if (island.previewOpenedCard) island.app.cardOpen = false;
+            island.previewOpenedCard = false;
+        }
     }
     Connections {
         target: island.app.player
@@ -114,10 +152,23 @@ Item {
         return "player";
     }
     function configure() {
-        app.cardOpen = false;
+        app.hidePlayer();
         Plasmoid.internalAction("configure").trigger();
     }
     function handleClick(x) {
+        expandedPreviewTimer.stop();
+        if (app.notificationToastActive) {
+            app.activateNotificationToast();
+            return;
+        }
+        if (app.compactPlayer) {
+            app.expandPlayer();
+            return;
+        }
+        if (app.keepPlayerOpen) {
+            app.hidePlayer();
+            return;
+        }
         const zone = zoneAt(x);
         if (zone === "weather" && !hasCity) {
             configure();
@@ -141,12 +192,17 @@ Item {
         id: pill
         anchors.centerIn: parent
         height: island.pillHeight
-        width: island.wide || island.toast ? island.wideWidth : island.restWidth
+        width: island.wide ? Math.max(island.wideWidth, island.inlineNotificationActive ? island.notificationWidth : 0)
+            : island.inlineNotificationActive ? island.notificationWidth
+            : island.toast ? island.wideWidth : island.restWidth
         radius: height / 2
-        color: island.bare ? "transparent" : "black"
+        color: island.bare ? "transparent"
+            : island.app.glassBackground ? island.app.glassColor : "black"
         border.width: island.bare ? 0 : 1
-        border.color: Qt.rgba(1, 1, 1, 0.16)   // thin outline so it shows on a dark panel
+        border.color: island.app.glassBackground ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.16)
         clip: true
+        opacity: island.notificationPopup.visible ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
         Behavior on width {
             SpringAnimation { spring: 3.5; damping: 0.32; epsilon: 0.3 }
@@ -163,7 +219,7 @@ Item {
             font.pixelSize: island.fontSize
             font.weight: Font.DemiBold
             font.features: { "tnum": 1 }   // tabular digits: the pill doesn't wobble each second
-            opacity: island.toast ? 0 : 1
+            opacity: island.previewActive ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: 180 } }
         }
 
@@ -184,7 +240,7 @@ Item {
             x: (timeLabel.x - width) / 2   // centred between the pill edge and the time
             anchors.verticalCenter: parent.verticalCenter
             spacing: Math.round(island.fontSize * 0.35)
-            opacity: island.wide ? 1 : 0
+            opacity: island.wide && !island.previewActive ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 220 } }
 
             Kirigami.Icon {
@@ -212,15 +268,16 @@ Item {
             color: island.sideColor
             font.pixelSize: island.fontSize
             font.weight: Font.Medium
-            opacity: island.wide ? 1 : 0
+            opacity: island.wide && !island.previewActive ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 220 } }
         }
 
         // New-track toast: small art + "Title — Artist".
         Row {
             anchors.centerIn: parent
+            z: 2
             spacing: Math.round(island.fontSize * 0.5)
-            opacity: island.toast ? 1 : 0
+            opacity: island.toast && !island.app.notificationToastActive ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 220 } }
 
@@ -254,6 +311,68 @@ Item {
                 color: island.mainColor
                 font.pixelSize: island.fontSize
                 font.weight: Font.DemiBold
+            }
+        }
+
+        // A new desktop notification briefly expands the pill; clicking it invokes the app's
+        // default action when one is available.
+        Row {
+            anchors.centerIn: parent
+            z: 2
+            spacing: island.gap * 0.6
+            opacity: island.inlineNotificationActive ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+
+            Kirigami.Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                width: island.pillHeight - 8
+                height: width
+                source: island.app.currentNotificationToast ? island.app.currentNotificationToast.icon : "preferences-desktop-notification"
+                color: island.app.currentNotificationToast && island.app.currentNotificationToast.accent
+                    ? island.app.currentNotificationToast.accent : island.mainColor
+            }
+            Text {
+                id: notificationLabel
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(0, Math.min(implicitWidth, island.notificationWidth - 2 * island.pad
+                                - (island.pillHeight - 8) - parent.spacing
+                                - (notificationActionButton.visible ? notificationActionButton.width + parent.spacing * 0.5 : 0)))
+                text: island.notificationText
+                color: island.mainColor
+                font.pixelSize: island.fontSize
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+                maximumLineCount: 1
+            }
+            Rectangle {
+                id: notificationActionButton
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !!island.notificationAction
+                width: visible ? Math.min(100 * island.app.uiScale, notificationActionText.implicitWidth + 16 * island.app.uiScale) : 0
+                height: Math.max(20, Math.round(island.pillHeight * 0.68))
+                radius: height / 2
+                color: island.app.glassBackground
+                    ? (actionMouse.containsMouse ? Qt.lighter(island.app.glassControlColor, 1.25) : island.app.glassControlColor)
+                    : (actionMouse.containsMouse ? "#45454b" : "#29292e")
+                Text {
+                    id: notificationActionText
+                    anchors.centerIn: parent
+                    text: island.notificationAction ? island.notificationAction.label : ""
+                    color: "white"
+                    font.pixelSize: Math.max(9, island.fontSize * 0.72)
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
+                MouseArea {
+                    id: actionMouse
+                    anchors.fill: parent
+                    z: 5
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: island.app.activateNotificationAction(island.notificationAction.name)
+                }
             }
         }
 
@@ -291,9 +410,9 @@ Item {
         location: Plasmoid.location
         type: PlasmaCore.Dialog.AppletPopup
         backgroundHints: PlasmaCore.Dialog.NoBackground
-        flags: Qt.WindowStaysOnTopHint
-        hideOnWindowDeactivate: true
-        visible: island.app.cardOpen
+        flags: Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+        hideOnWindowDeactivate: !island.app.keepPlayerOpen
+        visible: island.app.cardOpen || island.app.keepPlayerOpen
 
         onVisibleChanged: {
             if (!visible) {
@@ -303,6 +422,8 @@ Item {
                     island.closedMode = island.app.cardMode;
                 }
                 island.app.cardOpen = false;
+                island.app.keepPlayerOpen = false;
+                island.app.compactPlayer = false;
             } else {
                 cardContent.popIn();
             }
@@ -312,9 +433,132 @@ Item {
             id: cardContent
             app: island.app
             mode: island.app.cardMode
-            shown: card.visible
-            onCloseRequested: island.app.cardOpen = false
+            shown: card.visible && !island.notificationPopup.visible
+            enabled: !island.notificationPopup.visible
+            opacity: island.notificationPopup.visible ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            onCloseRequested: island.app.hidePlayer()
             onConfigureRequested: island.configure()
+        }
+    }
+
+    PlasmaCore.Dialog {
+        id: notificationPopup
+        visualParent: pill
+        location: Plasmoid.location
+        type: PlasmaCore.Dialog.Notification
+        backgroundHints: PlasmaCore.Dialog.NoBackground
+        flags: Qt.WindowDoesNotAcceptFocus
+        hideOnWindowDeactivate: false
+        visible: island.app.notificationToastActive
+            && Plasmoid.configuration.notificationPreviewMode === 0
+        mainItem: Rectangle {
+            id: notificationSurface
+            width: Math.round(340 * island.app.uiScale)
+            height: Math.round((island.app.currentNotificationToast
+                && island.app.currentNotificationToast.actions.length ? 110 : 76) * island.app.uiScale)
+            radius: Math.round(24 * island.app.uiScale)
+            opacity: notificationPopup.visible ? 1 : 0
+            scale: notificationPopup.visible ? 1 : 0.88
+            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
+            color: island.app.glassBackground ? island.app.glassColor : "black"
+            border.width: 1
+            border.color: island.app.glassBackground ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.16)
+
+            Row {
+                id: notificationContent
+                anchors.fill: parent
+                anchors.margins: 12 * island.app.uiScale
+                anchors.bottomMargin: island.app.currentNotificationToast
+                    && island.app.currentNotificationToast.actions.length ? 38 * island.app.uiScale : 12 * island.app.uiScale
+                spacing: 10 * island.app.uiScale
+                Kirigami.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 36 * island.app.uiScale
+                    height: width
+                    source: island.app.currentNotificationToast
+                        ? island.app.currentNotificationToast.icon : "preferences-desktop-notification"
+                    color: island.app.currentNotificationToast && island.app.currentNotificationToast.accent
+                        ? island.app.currentNotificationToast.accent : "white"
+                }
+                Column {
+                    width: parent.width - 48 * island.app.uiScale
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 3 * island.app.uiScale
+                    Text {
+                        width: parent.width
+                        text: island.app.currentNotificationToast
+                            ? (island.app.currentNotificationToast.title || island.app.currentNotificationToast.app || "") : ""
+                        color: "white"
+                        font.pixelSize: 13 * island.app.uiScale
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        width: parent.width
+                        text: island.app.currentNotificationToast
+                            ? String(island.app.currentNotificationToast.body || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : ""
+                        color: "#c8c8c8"
+                        font.pixelSize: 11 * island.app.uiScale
+                        elide: Text.ElideRight
+                        maximumLineCount: 2
+                    }
+                }
+            }
+            MouseArea {
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.right: parent.right
+                height: island.app.currentNotificationToast
+                    && island.app.currentNotificationToast.actions.length
+                    ? parent.height - 38 * island.app.uiScale : parent.height
+                z: 1
+                onClicked: island.app.activateNotificationToast()
+            }
+            Row {
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                z: 2
+                anchors.rightMargin: 12 * island.app.uiScale
+                anchors.bottomMargin: 8 * island.app.uiScale
+                spacing: 6 * island.app.uiScale
+                visible: island.app.currentNotificationToast
+                    && island.app.currentNotificationToast.actions.length > 0
+                Repeater {
+                    model: island.app.currentNotificationToast ? island.app.currentNotificationToast.actions : []
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: Math.min(130 * island.app.uiScale, actionLabel.implicitWidth + 20 * island.app.uiScale)
+                        height: 26 * island.app.uiScale
+                        radius: height / 2
+                        color: island.app.glassBackground
+                            ? (actionArea.containsMouse ? Qt.lighter(island.app.glassControlColor, 1.25) : island.app.glassControlColor)
+                            : (actionArea.containsMouse ? "#45454b" : "#29292e")
+                        border.width: 1
+                        border.color: island.app.glassBackground ? Qt.rgba(1, 1, 1, 0.2) : "#424248"
+                        Text {
+                            id: actionLabel
+                            anchors.centerIn: parent
+                            width: parent.width - 12 * island.app.uiScale
+                            text: modelData.label
+                            color: "white"
+                            font.pixelSize: 11 * island.app.uiScale
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        MouseArea {
+                            id: actionArea
+                            anchors.fill: parent
+                            z: 2
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: island.app.activateNotificationAction(modelData.name)
+                        }
+                    }
+                }
+            }
         }
     }
 }

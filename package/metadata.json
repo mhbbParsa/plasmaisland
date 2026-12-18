@@ -13,9 +13,9 @@
         "Description[es]": "Una píldora al estilo Dynamic Island para el panel: la hora, el tiempo y la fecha al pasar el ratón y lo que suena al hacer clic",
         "Description[ru]": "«Динамический остров» для панели: время, при наведении погода и дата, по клику что сейчас играет",
         "Icon": "preferences-system-time",
-        "Id": "io.github.luminarysrc.plasmaisland",
+        "Id": "io.github.luminarysrc.plasmaisland.preview",
         "License": "GPL-3.0-or-later",
-        "Name": "Plasma Island",
+        "Name": "Plasma Island (Preview)",
         "Version": "0.4.0",
         "Website": "https://github.com/luminarysrc/plasmaIsland",
         "BugReportUrl": "https://github.com/luminarysrc/plasmaIsland/issues"
