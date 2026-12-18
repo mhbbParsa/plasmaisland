@@ -52,11 +52,6 @@ PlasmoidItem {
         cardMode = mode;
         cardOpen = true;
     }
-    function cycleCardMode() {
-        cardMode = cardMode === "player" ? "weather"
-            : cardMode === "weather" ? "calendar" : "player";
-        cardOpen = true;
-    }
     function toggleKeepPlayerOpen() {
         if (keepPlayerOpen) {
             keepPlayerOpen = false;
@@ -183,6 +178,16 @@ PlasmoidItem {
     }
     readonly property var player: mpris.currentPlayer
     onPlayerChanged: lyricsDelay.restart()
+    // Keep MPRIS position moving independently of whether a popup view has its
+    // active flag set. Progress and synced lyrics both follow this position.
+    Timer {
+        interval: 500
+        repeat: true
+        running: !!root.player && root.player.playbackStatus === Mpris.PlaybackStatus.Playing
+        onTriggered: {
+            if (root.player) root.player.updatePosition();
+        }
+    }
     property var players: []
     readonly property string currentPlayerId: {
         const list = players;

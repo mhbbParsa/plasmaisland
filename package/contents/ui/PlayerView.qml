@@ -12,7 +12,6 @@ Item {
     property var player: null      // an MPRIS PlayerContainer, or null
     property real u: 1             // size multiplier
     property string language: ""  // "" = system
-    property bool active: false    // true while this view is on screen
     property var players: []
     property string currentPlayerId: ""
     property string currentLyric: ""
@@ -34,14 +33,6 @@ Item {
     implicitHeight: hasTrack
         ? Math.max(Math.round(202 * u), playerContent.implicitHeight + 52 * u)
         : Math.round(152 * u)
-
-    // MPRIS only pushes the position on seeks, so poll it while visible and playing.
-    Timer {
-        interval: 1000
-        repeat: true
-        running: view.active && view.playing && !seekArea.pressed
-        onTriggered: view.player.updatePosition()
-    }
 
     // MPRIS Raise() often only marks the task as demanding attention. Plasma's task model
     // can activate the matching window directly, including on Wayland.

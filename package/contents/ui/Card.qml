@@ -18,13 +18,11 @@ Item {
 
     readonly property real u: app.uiScale
     readonly property int topGap: app.glassBackground ? 0 : Math.round(6 * u)
-    readonly property real navHeight: app.compactPlayer ? 0 : Math.round(17 * u + 2)
-
     readonly property Item current: mode === "weather" ? weatherView
                                   : mode === "calendar" ? calendarView : playerView
 
     width: app.compactPlayer ? Math.round(300 * u) : current.implicitWidth
-    height: app.compactPlayer ? Math.round(72 * u) : topGap + current.implicitHeight + navHeight
+    height: app.compactPlayer ? Math.round(72 * u) : topGap + current.implicitHeight
 
     function popIn() {
         if (app.player) {
@@ -53,9 +51,7 @@ Item {
         PlayerView {
             id: playerView
             anchors.fill: parent
-            anchors.bottomMargin: card.navHeight
             visible: card.mode === "player" && !card.app.compactPlayer
-            active: card.shown && visible
             player: card.app.player
             language: card.app.language
             u: card.u
@@ -73,7 +69,6 @@ Item {
         WeatherView {
             id: weatherView
             anchors.fill: parent
-            anchors.bottomMargin: card.navHeight
             visible: card.mode === "weather" && !card.app.compactPlayer
             weather: card.app.weather
             language: card.app.language
@@ -85,7 +80,6 @@ Item {
         CalendarView {
             id: calendarView
             anchors.fill: parent
-            anchors.bottomMargin: card.navHeight
             visible: card.mode === "calendar" && !card.app.compactPlayer
             active: card.shown && visible
             now: card.app.now
@@ -95,49 +89,6 @@ Item {
             timeFormat: card.app.shortTimeFormat
             u: card.u
             onConfigureRequested: card.configureRequested()
-        }
-
-        Item {
-            id: pageButton
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 1 * card.u
-            visible: !card.app.compactPlayer
-            width: 54 * card.u
-            height: 16 * card.u
-
-            Row {
-                anchors.centerIn: parent
-                spacing: 0
-                Repeater {
-                    model: ["weather", "player", "calendar"]
-                    delegate: Item {
-                        required property int index
-                        required property string modelData
-                        width: 16 * card.u
-                        height: 16 * card.u
-                        Accessible.name: t.tr("Show %1 page", index === 0 ? t.tr("Music")
-                            : index === 1 ? t.tr("Weather") : t.tr("Calendar"))
-                        Accessible.role: Accessible.Button
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: card.mode === modelData ? 7 * card.u : 5 * card.u
-                            height: width
-                            radius: width / 2
-                            color: card.mode === modelData ? "white" : "#77777f"
-                            opacity: card.mode === modelData ? 1 : 0.65
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                card.app.cardMode = modelData;
-                                card.app.cardOpen = true;
-                            }
-                        }
-                    }
-                }
-            }
         }
 
         RowLayout {
