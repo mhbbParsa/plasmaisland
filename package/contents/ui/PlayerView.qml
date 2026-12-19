@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.private.mpris as Mpris
-import org.kde.taskmanager as TaskManager
 
 // Now playing: art, title/artist, a seekable progress bar and transport controls.
 // Scroll over it to change the player's volume (Plasma shows its volume OSD).
@@ -16,12 +15,10 @@ Item {
     property string currentPlayerId: ""
     property string currentLyric: ""
     property bool keepOpen: false
-    property bool compactMode: false
     onCurrentLyricChanged: {
         lyricViewport.scrollX = 0;
         lyricScroll.restart();
     }
-    signal raiseRequested()
     signal selectPlayer(string id)
     signal keepOpenRequested()
     signal compactRequested()
@@ -38,34 +35,6 @@ Item {
         ? Math.max(Math.round(202 * u), playerContent.implicitHeight + 52 * u)
         : Math.round(152 * u)
 
-    // MPRIS Raise() often only marks the task as demanding attention. Plasma's task model
-    // can activate the matching window directly, including on Wayland.
-    TaskManager.TasksModel {
-        id: tasksModel
-        groupMode: TaskManager.TasksModel.GroupDisabled
-        // Search every window, including minimized windows on other virtual desktops.
-        filterByVirtualDesktop: false
-        filterByCurrentVirtualDesktop: false
-        filterByScreen: false
-        filterByActivity: false
-        filterMinimized: false
-        filterHidden: false
-    }
-    Repeater {
-        id: taskItems
-        model: tasksModel
-        delegate: Item {
-            required property int index
-            readonly property string appId: model.AppId || ""
-            readonly property string appName: model.AppName || ""
-            readonly property int appPid: model.AppPid || 0
-            readonly property string launcherUrl: model.LauncherUrlWithoutIcon || ""
-            visible: false
-            width: 0
-            height: 0
-        }
-    }
-
     function formatTime(us) {
         if (!us || us < 0) {
             return "0:00";
@@ -75,38 +44,6 @@ Item {
         const h = Math.floor(m / 60);
         const ss = String(s % 60).padStart(2, "0");
         return h > 0 ? h + ":" + String(m % 60).padStart(2, "0") + ":" + ss : m + ":" + ss;
-    }
-
-    function focusPlayer() {
-        const activePlayer = view.player;
-        if (!activePlayer) {
-            view.raiseRequested();
-            return;
-        }
-        view.raiseRequested();
-        // Close the applet popup first so its deactivation cannot steal focus back after
-        // Plasma activates the matching task.
-        Qt.callLater(() => {
-            const entry = (activePlayer.desktopEntry || "").toLowerCase().replace(/\.desktop$/, "");
-            const identity = (activePlayer.identity || "").toLowerCase();
-            const playerPid = Number(activePlayer.instancePid || activePlayer.kdePid || 0);
-            for (let i = 0; i < taskItems.count; i++) {
-                const task = taskItems.itemAt(i);
-                const appId = task.appId.toLowerCase().replace(/\.desktop$/, "");
-                const appName = task.appName.toLowerCase();
-                const launcher = task.launcherUrl.toLowerCase();
-                const identityMatches = identity && appName
-                    && (appName === identity || appName.includes(identity) || identity.includes(appName));
-                if ((playerPid && task.appPid === playerPid)
-                        || (entry && (appId === entry || launcher.includes(entry)))
-                        || identityMatches) {
-                    tasksModel.requestActivate(tasksModel.index(i, 0));
-                    return;
-                }
-            }
-            // No matching Plasma window was found; ask the MPRIS player as a fallback.
-            activePlayer.Raise();
-        });
     }
 
     WheelHandler {
@@ -184,16 +121,15 @@ Item {
                     visible: status === Image.Ready
                 }
                 TapHandler {
-                    enabled: !!view.player
-                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onTapped: view.focusPlayer()
+                    cursorShape: Qt.PointingHandCursor
+                    onTapped: view.compactRequested()
                 }
             }
 
             ColumnLayout {
                 id: trackInfo
                 Layout.fillWidth: true
-                Layout.rightMargin: view.compactMode ? 0 : 68 * view.u
+                Layout.rightMargin: 42 * view.u
                 spacing: 2 * view.u
                 Text {
                     Layout.fillWidth: true
@@ -212,9 +148,8 @@ Item {
                     elide: Text.ElideRight
                 }
                 TapHandler {
-                    enabled: !!view.player
-                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onTapped: view.focusPlayer()
+                    cursorShape: Qt.PointingHandCursor
+                    onTapped: view.compactRequested()
                 }
             }
         }
@@ -422,23 +357,16 @@ Item {
         anchors.rightMargin: 7 * view.u + 7
         z: 5
         spacing: 4 * view.u
-        visible: view.hasTrack && !view.compactMode
+        visible: view.hasTrack
         ControlButton {
-            iconName: "pin"
+            iconName: view.keepOpen ? "window-close-symbolic" : "pin"
             size: Math.round(18 * view.u)
             buttonBackground: true
             iconOffsetX: -1
-            active: view.keepOpen
-            accessibleName: t.tr("Keep the expanded player open")
+            active: false
+            iconColor: "white"
+            accessibleName: view.keepOpen ? t.tr("Close the player") : t.tr("Keep the expanded player open")
             onClicked: view.keepOpenRequested()
-        }
-        ControlButton {
-            iconName: "window-minimize-pip"
-            size: Math.round(18 * view.u)
-            buttonBackground: true
-            iconOffsetX: -1
-            accessibleName: t.tr("Switch to compact player")
-            onClicked: view.compactRequested()
         }
     }
 
@@ -450,6 +378,7 @@ Item {
         property bool active: false
         property bool buttonBackground: false
         property real iconOffsetX: 0
+        property color iconColor: btn.active ? "#7ab8ff" : "white"
         Accessible.name: btn.accessibleName
         Accessible.role: Accessible.Button
         signal clicked()
@@ -472,7 +401,7 @@ Item {
             height: btn.size
             source: btn.iconName
             isMask: true
-            color: btn.active ? "#7ab8ff" : "white"
+            color: btn.iconColor
             scale: area.pressed ? 0.82 : (area.containsMouse ? 1.08 : 1)
             Behavior on scale { NumberAnimation { duration: 120 } }
         }

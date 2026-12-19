@@ -48,6 +48,7 @@ PlasmoidItem {
     property string cardMode: "player"
     property bool keepPlayerOpen: false
     property bool compactPlayer: false
+    readonly property bool compactTrackPreview: Plasmoid.configuration.trackPreviewMode === 2
 
     function openCard(mode) {
         cardMode = mode;
@@ -63,10 +64,9 @@ PlasmoidItem {
             cardOpen = true;
         }
     }
-    function switchToCompactPlayer() {
+    function togglePlayerSize() {
         cardMode = "player";
-        keepPlayerOpen = true;
-        compactPlayer = true;
+        compactPlayer = !compactPlayer;
         cardOpen = true;
     }
     function expandPlayer() {
@@ -286,7 +286,8 @@ PlasmoidItem {
     NotificationManager.Notifications {
         id: notifications
         showExpired: false
-        showDismissed: false
+        // Keep dismissed notifications in the model so their copied actions remain usable.
+        showDismissed: true
         showJobs: false
         sortMode: NotificationManager.Notifications.SortByDate
         groupMode: NotificationManager.Notifications.GroupDisabled
@@ -373,6 +374,7 @@ PlasmoidItem {
     property var seenNotifications: ({})
     property var notificationQueue: []
     property var currentNotificationToast: null
+    property bool notificationCardSuppressed: false
     readonly property bool notificationToastActive: currentNotificationToast !== null
 
     Timer {
@@ -401,7 +403,7 @@ PlasmoidItem {
             return;
         }
         seenNotifications[id] = true;
-        if (!Plasmoid.configuration.captureNotifications || !notificationCaptureReady
+        if (model.dismissed || !Plasmoid.configuration.captureNotifications || !notificationCaptureReady
                 || model.type !== NotificationManager.Notifications.NotificationType) {
             return;
         }
@@ -422,6 +424,10 @@ PlasmoidItem {
             icon: model.iconName || model.applicationIconName || "preferences-desktop-notification",
             accent: model.urgency === NotificationManager.Notifications.CriticalUrgency ? "#ff453a" : ""
         }]);
+        // The widget provides its own preview. Dismiss Plasma's original popup immediately
+        // while retaining the notification in this model for its actions and timeout.
+        const idx = notificationIndex(entry);
+        if (idx) notifications.close(idx);
         showNextNotification();
     }
     function notificationIndex(entry) {
@@ -441,16 +447,28 @@ PlasmoidItem {
         if (currentNotificationToast || notificationQueue.length === 0) {
             return;
         }
+        notificationCardSuppressed = true;
         currentNotificationToast = notificationQueue.shift();
         notificationTimer.restart();
+    }
+    function clearCurrentNotification() {
+        currentNotificationToast = null;
+        if (notificationQueue.length > 0) {
+            showNextNotification();
+        } else {
+            notificationCardSuppressed = false;
+        }
     }
     function finishNotificationToast() {
         const toast = currentNotificationToast;
         if (toast && toast.entry) {
-            expireNotification(toast.entry);
+            try {
+                expireNotification(toast.entry);
+            } catch (e) {
+                console.warn("PlasmaIsland: could not expire captured notification:", e);
+            }
         }
-        currentNotificationToast = null;
-        showNextNotification();
+        clearCurrentNotification();
     }
     function activateNotificationToast() {
         const toast = currentNotificationToast;
@@ -463,16 +481,14 @@ PlasmoidItem {
                 notifications.expire(idx);
             }
         }
-        currentNotificationToast = null;
-        showNextNotification();
+        clearCurrentNotification();
     }
     function activateNotificationAction(actionName) {
         const toast = currentNotificationToast;
         notificationTimer.stop();
         const idx = toast ? notificationIndex(toast.entry) : null;
         if (idx) notifications.invokeAction(idx, actionName, NotificationManager.Notifications.Close);
-        currentNotificationToast = null;
-        showNextNotification();
+        clearCurrentNotification();
     }
 
     compactRepresentation: Island { app: root }

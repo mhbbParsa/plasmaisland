@@ -72,6 +72,7 @@ KCM.SimpleKCM {
         id: trackPreviewModel
         ListElement { label: "" }
         ListElement { label: "" }
+        ListElement { label: "" }
     }
     ListModel {
         id: notificationPreviewModel
@@ -115,13 +116,14 @@ KCM.SimpleKCM {
         }
         dateModel.setProperty(6, "label", t.tr("System short date") + " (" + loc.toString(now, Locale.ShortFormat) + ")");
         dateModel.setProperty(7, "label", t.tr("Custom"));
-        trackPreviewModel.setProperty(0, "label", t.tr("Inside the pill"));
+        trackPreviewModel.setProperty(0, "label", t.tr("Pill preview"));
         trackPreviewModel.setProperty(1, "label", t.tr("Expanded player"));
-        notificationPreviewModel.setProperty(0, "label", t.tr("Morph into notification"));
-        notificationPreviewModel.setProperty(1, "label", t.tr("Compact inside the pill"));
-        systemOsdDisplayModel.setProperty(0, "label", t.tr("Compact pill"));
-        systemOsdDisplayModel.setProperty(1, "label", t.tr("Morphing island"));
-        backgroundStyleModel.setProperty(0, "label", t.tr("Solid black"));
+        trackPreviewModel.setProperty(2, "label", t.tr("Compact player"));
+        notificationPreviewModel.setProperty(0, "label", t.tr("Expanded notification"));
+        notificationPreviewModel.setProperty(1, "label", t.tr("Pill preview"));
+        systemOsdDisplayModel.setProperty(0, "label", t.tr("Pill preview"));
+        systemOsdDisplayModel.setProperty(1, "label", t.tr("Island popup"));
+        backgroundStyleModel.setProperty(0, "label", t.tr("Opaque black"));
         backgroundStyleModel.setProperty(1, "label", t.tr("Liquid glass"));
         glassTintModel.setProperty(0, "label", t.tr("Graphite"));
         glassTintModel.setProperty(1, "label", t.tr("Cool blue"));
@@ -151,7 +153,7 @@ KCM.SimpleKCM {
 
         QQC2.TextField {
             id: cityField
-            Kirigami.FormData.label: t.tr("Weather city:")
+            Kirigami.FormData.label: t.tr("Weather location:")
             placeholderText: t.tr("e.g. Berlin")
         }
         QQC2.Label {
@@ -161,7 +163,7 @@ KCM.SimpleKCM {
         }
         QQC2.SpinBox {
             id: sizeBox
-            Kirigami.FormData.label: t.tr("Size:")
+            Kirigami.FormData.label: t.tr("Pill size:")
             from: 16
             to: 72
             stepSize: 2
@@ -175,12 +177,12 @@ KCM.SimpleKCM {
         }
         QQC2.CheckBox {
             id: transparentBox
-            Kirigami.FormData.label: t.tr("Background:")
+            Kirigami.FormData.label: t.tr("Pill background:")
             text: t.tr("Transparent (text only, in the panel's colours)")
         }
         QQC2.ComboBox {
             id: backgroundStyleBox
-            Kirigami.FormData.label: t.tr("Card background:")
+            Kirigami.FormData.label: t.tr("Pill and card style:")
             model: backgroundStyleModel
             textRole: "label"
             currentIndex: page.cfg_backgroundStyle
@@ -207,7 +209,7 @@ KCM.SimpleKCM {
         }
         QQC2.SpinBox {
             id: glassOpacityBox
-            Kirigami.FormData.label: t.tr("Tint opacity:")
+            Kirigami.FormData.label: t.tr("Glass opacity:")
             from: 20
             to: 90
             stepSize: 5
@@ -218,7 +220,7 @@ KCM.SimpleKCM {
         }
         QQC2.ComboBox {
             id: glassTintBox
-            Kirigami.FormData.label: t.tr("Glass tint:")
+            Kirigami.FormData.label: t.tr("Preset glass colour:")
             model: glassTintModel
             textRole: "label"
             currentIndex: page.cfg_glassTint
@@ -227,13 +229,13 @@ KCM.SimpleKCM {
         }
         QQC2.CheckBox {
             id: customGlassTintBox
-            Kirigami.FormData.label: t.tr("Custom tint:")
+            Kirigami.FormData.label: t.tr("Custom colour:")
             text: t.tr("Use a custom colour")
             enabled: page.cfg_backgroundStyle === 1
         }
         QQC2.TextField {
             id: customGlassTintField
-            Kirigami.FormData.label: t.tr("Tint colour:")
+            Kirigami.FormData.label: t.tr("Colour value:")
             placeholderText: "#202329"
             enabled: page.cfg_backgroundStyle === 1 && customGlassTintBox.checked
             validator: RegularExpressionValidator { regularExpression: /^#[0-9A-Fa-f]{6}$/ }
@@ -292,7 +294,7 @@ KCM.SimpleKCM {
         }
         QQC2.ComboBox {
             id: trackPreviewBox
-            Kirigami.FormData.label: t.tr("Preview style:")
+            Kirigami.FormData.label: t.tr("Music preview style:")
             model: trackPreviewModel
             textRole: "label"
             currentIndex: page.cfg_trackPreviewMode
@@ -300,7 +302,7 @@ KCM.SimpleKCM {
             onActivated: index => page.cfg_trackPreviewMode = index
         }
         QQC2.Label {
-            text: t.tr("Inside the pill replaces the clock briefly. Expanded player opens the full player card for the same duration.")
+            text: t.tr("Choose how new songs appear. Compact player previews show play, next, and pin controls; click the details to switch modes.")
             opacity: 0.7
             font: Kirigami.Theme.smallFont
             wrapMode: Text.WordWrap
@@ -308,7 +310,7 @@ KCM.SimpleKCM {
         }
         QQC2.SpinBox {
             id: trackDurationBox
-            Kirigami.FormData.label: t.tr("Track preview duration:")
+            Kirigami.FormData.label: t.tr("Music preview duration:")
             from: 2
             to: 12
             value: 4
@@ -328,7 +330,7 @@ KCM.SimpleKCM {
         }
         QQC2.ComboBox {
             id: systemOsdDisplayBox
-            Kirigami.FormData.label: t.tr("Captured OSD style:")
+            Kirigami.FormData.label: t.tr("System OSD style:")
             model: systemOsdDisplayModel
             textRole: "label"
             currentIndex: page.cfg_systemOsdDisplayMode
@@ -344,7 +346,7 @@ KCM.SimpleKCM {
         }
         QQC2.ComboBox {
             id: notificationPreviewBox
-            Kirigami.FormData.label: t.tr("Notification preview:")
+            Kirigami.FormData.label: t.tr("Notification preview style:")
             model: notificationPreviewModel
             textRole: "label"
             currentIndex: page.cfg_notificationPreviewMode

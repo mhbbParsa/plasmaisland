@@ -125,9 +125,12 @@ Item {
         toastTimer.stop();
         expandedPreviewTimer.stop();
         toast = false;
-        if (Plasmoid.configuration.trackPreviewMode === 1) {
-            previewOpenedCard = !app.cardOpen;
-            app.openCard("player");
+        if (Plasmoid.configuration.trackPreviewMode === 1
+                || Plasmoid.configuration.trackPreviewMode === 2) {
+            previewOpenedCard = previewOpenedCard || !app.cardOpen;
+            app.cardMode = "player";
+            app.compactPlayer = Plasmoid.configuration.trackPreviewMode === 2;
+            app.cardOpen = true;
             expandedPreviewTimer.restart();
             return;
         }
@@ -156,7 +159,10 @@ Item {
         id: expandedPreviewTimer
         interval: Plasmoid.configuration.trackPreviewDuration * 1000
         onTriggered: {
-            if (island.previewOpenedCard) island.app.cardOpen = false;
+            if (island.previewOpenedCard && !island.app.keepPlayerOpen) {
+                island.app.cardOpen = false;
+                island.app.compactPlayer = false;
+            }
             island.previewOpenedCard = false;
         }
     }
@@ -502,11 +508,15 @@ Item {
         flags: Qt.WindowDoesNotAcceptFocus
             | (island.app.keepPlayerOpen && !island.app.systemOsdPreviewActive
                 ? Qt.WindowStaysOnTopHint : 0)
-        hideOnWindowDeactivate: !island.app.keepPlayerOpen
-        visible: island.app.cardOpen || island.app.keepPlayerOpen
+        hideOnWindowDeactivate: !island.app.keepPlayerOpen && !island.app.notificationCardSuppressed
+        visible: (island.app.cardOpen || island.app.keepPlayerOpen)
+            && !island.app.notificationCardSuppressed
 
         onVisibleChanged: {
             if (!visible) {
+                // A notification temporarily covers the player; preserve its open state
+                // so the dialog can return when the notification preview ends.
+                if (island.app.notificationCardSuppressed) return;
                 if (island.app.cardOpen) {
                     // Closed by losing focus (a click elsewhere, or on the pill).
                     island.cardClosedAt = Date.now();
@@ -524,9 +534,9 @@ Item {
             id: cardContent
             app: island.app
             mode: island.app.cardMode
-            shown: card.visible && !island.notificationPopup.visible && !island.systemOsdPopup.visible
-            enabled: !island.notificationPopup.visible && !island.systemOsdPopup.visible
-            opacity: island.notificationPopup.visible || island.systemOsdPopup.visible ? 0 : 1
+            shown: card.visible && !island.app.notificationCardSuppressed && !island.systemOsdPopup.visible
+            enabled: !island.app.notificationCardSuppressed && !island.systemOsdPopup.visible
+            opacity: island.app.notificationCardSuppressed || island.systemOsdPopup.visible ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             onCloseRequested: island.app.hidePlayer()
             onConfigureRequested: island.configure()

@@ -48,22 +48,29 @@ Item {
             NumberAnimation { target: shape; property: "opacity"; from: 0; to: 1; duration: 160 }
         }
 
+        MouseArea {
+            anchors.fill: parent
+            z: 1
+            visible: card.mode === "player"
+            cursorShape: Qt.PointingHandCursor
+            onClicked: card.app.togglePlayerSize()
+        }
+
         PlayerView {
             id: playerView
             anchors.fill: parent
+            z: 2
             visible: card.mode === "player" && !card.app.compactPlayer
             player: card.app.player
             language: card.app.language
             u: card.u
-            onRaiseRequested: card.closeRequested()
             players: card.app.players
             currentPlayerId: card.app.currentPlayerId
             currentLyric: card.app.currentLyric
             keepOpen: card.app.keepPlayerOpen
-            compactMode: card.app.compactPlayer
             onSelectPlayer: id => card.app.selectPlayer(id)
             onKeepOpenRequested: card.app.toggleKeepPlayerOpen()
-            onCompactRequested: card.app.switchToCompactPlayer()
+            onCompactRequested: card.app.togglePlayerSize()
         }
 
         WeatherView {
@@ -95,6 +102,7 @@ Item {
             anchors.fill: parent
             anchors.margins: 9 * card.u
             spacing: 9 * card.u
+            z: 2
             visible: card.app.compactPlayer
             Item {
                 Layout.preferredWidth: 48 * card.u
@@ -123,21 +131,34 @@ Item {
                     }
                 }
             }
-            Column {
+            Item {
                 Layout.fillWidth: true
-                spacing: 3 * card.u
-                Text { width: parent.width; text: card.app.player ? card.app.player.track : "Nothing playing"; color: "white"; elide: Text.ElideRight; font.pixelSize: 12 * card.u; font.bold: true }
-                Text { width: parent.width; text: card.app.player ? (card.app.player.artist || card.app.player.identity || "") : ""; color: "#aaaaaa"; elide: Text.ElideRight; font.pixelSize: 10 * card.u }
+                Layout.preferredHeight: 48 * card.u
+                Column {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    spacing: 3 * card.u
+                    Text { width: parent.width; text: card.app.player ? card.app.player.track : "Nothing playing"; color: "white"; elide: Text.ElideRight; font.pixelSize: 12 * card.u; font.bold: true }
+                    Text { width: parent.width; text: card.app.player ? (card.app.player.artist || card.app.player.identity || "") : ""; color: "#aaaaaa"; elide: Text.ElideRight; font.pixelSize: 10 * card.u }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    z: 1
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: card.app.togglePlayerSize()
+                }
             }
             Repeater {
                 model: [
                     { icon: card.app.player && card.app.player.playbackStatus === Mpris.PlaybackStatus.Playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic", action: "play" },
-                    { icon: "view-fullscreen-symbolic", action: "restore" },
-                    { icon: "window-close-symbolic", action: "close" }
+                    { icon: "media-skip-forward-symbolic", action: "next" },
+                    { icon: card.app.compactTrackPreview && !card.app.keepPlayerOpen ? "pin" : "window-close-symbolic", action: card.app.compactTrackPreview && !card.app.keepPlayerOpen ? "pin" : "close" }
                 ]
                 delegate: Rectangle {
                     required property var modelData
-                    Accessible.name: modelData.action === "play" ? "Play or pause" : modelData.action === "restore" ? "Expand player" : "Hide player"
+                    Accessible.name: modelData.action === "play" ? "Play or pause"
+                        : modelData.action === "next" ? "Next track"
+                        : modelData.action === "pin" ? "Keep the compact player open" : "Hide player"
                     Accessible.role: Accessible.Button
                     Layout.preferredWidth: 30 * card.u
                     Layout.preferredHeight: 30 * card.u
@@ -158,13 +179,17 @@ Item {
                     MouseArea {
                         id: actionMouse
                         anchors.fill: parent
+                        enabled: modelData.action === "play" ? !!card.app.player
+                            : modelData.action === "next" ? !!card.app.player && card.app.player.canGoNext : true
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             if (modelData.action === "play") {
                                 if (card.app.player) card.app.player.PlayPause();
-                            } else if (modelData.action === "restore") {
-                                card.app.expandPlayer();
+                            } else if (modelData.action === "next") {
+                                if (card.app.player) card.app.player.Next();
+                            } else if (modelData.action === "pin") {
+                                card.app.toggleKeepPlayerOpen();
                             } else {
                                 card.app.hidePlayer();
                             }
