@@ -47,6 +47,8 @@ PlasmoidItem {
     property bool cardOpen: false
     property string cardMode: "player"
     property bool keepPlayerOpen: false
+    // True while the card was opened by itself (new-song preview): it must not take keyboard focus.
+    property bool cardUnfocused: false
     property bool compactPlayer: false
     readonly property bool compactTrackPreview: Plasmoid.configuration.trackPreviewMode === 2
 
@@ -447,7 +449,8 @@ PlasmoidItem {
         if (currentNotificationToast || notificationQueue.length === 0) {
             return;
         }
-        notificationCardSuppressed = true;
+        // Only the popup style covers the card; the in-pill preview leaves it alone.
+        notificationCardSuppressed = Plasmoid.configuration.notificationPreviewMode === 0;
         currentNotificationToast = notificationQueue.shift();
         notificationTimer.restart();
     }

@@ -127,6 +127,12 @@ Item {
         toast = false;
         if (Plasmoid.configuration.trackPreviewMode === 1
                 || Plasmoid.configuration.trackPreviewMode === 2) {
+            if (app.cardOpen && app.cardMode === "player") {
+                // The player is already showing: keep its size and state as they are.
+                if (previewOpenedCard) expandedPreviewTimer.restart();
+                return;
+            }
+            if (!app.cardOpen) app.cardUnfocused = true;
             previewOpenedCard = previewOpenedCard || !app.cardOpen;
             app.cardMode = "player";
             app.compactPlayer = Plasmoid.configuration.trackPreviewMode === 2;
@@ -197,6 +203,7 @@ Item {
     }
     function handleClick(x) {
         expandedPreviewTimer.stop();
+        previewOpenedCard = false;   // the user has taken over; don't auto-close their card
         if (app.notificationToastActive) {
             app.activateNotificationToast();
             return;
@@ -244,8 +251,6 @@ Item {
         border.width: island.bare ? 0 : 1
         border.color: island.app.glassBackground ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.16)
         clip: true
-        opacity: island.notificationPopup.visible || island.systemOsdPopup.visible ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
         Behavior on width {
             SpringAnimation { spring: 3.5; damping: 0.32; epsilon: 0.3 }
@@ -503,7 +508,9 @@ Item {
         id: card
         visualParent: pill
         location: Plasmoid.location
-        type: PlasmaCore.Dialog.AppletPopup
+        // KWin lets AppletPopup windows take keyboard focus whatever the flags say; the
+        // Notification role honours WindowDoesNotAcceptFocus, so self-opened previews use it.
+        type: island.app.cardUnfocused ? PlasmaCore.Dialog.Notification : PlasmaCore.Dialog.AppletPopup
         backgroundHints: PlasmaCore.Dialog.NoBackground
         flags: Qt.WindowDoesNotAcceptFocus
             | (island.app.keepPlayerOpen && !island.app.systemOsdPreviewActive
@@ -517,6 +524,7 @@ Item {
                 // A notification temporarily covers the player; preserve its open state
                 // so the dialog can return when the notification preview ends.
                 if (island.app.notificationCardSuppressed) return;
+                island.app.cardUnfocused = false;
                 if (island.app.cardOpen) {
                     // Closed by losing focus (a click elsewhere, or on the pill).
                     island.cardClosedAt = Date.now();
@@ -534,9 +542,9 @@ Item {
             id: cardContent
             app: island.app
             mode: island.app.cardMode
-            shown: card.visible && !island.app.notificationCardSuppressed && !island.systemOsdPopup.visible
-            enabled: !island.app.notificationCardSuppressed && !island.systemOsdPopup.visible
-            opacity: island.app.notificationCardSuppressed || island.systemOsdPopup.visible ? 0 : 1
+            shown: card.visible && !island.app.notificationCardSuppressed && !systemOsdPopup.visible
+            enabled: !island.app.notificationCardSuppressed && !systemOsdPopup.visible
+            opacity: island.app.notificationCardSuppressed || systemOsdPopup.visible ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             onCloseRequested: island.app.hidePlayer()
             onConfigureRequested: island.configure()
