@@ -30,7 +30,29 @@ Item {
     readonly property bool hasCity: app.weather.hasCity
     readonly property bool inlineNotificationActive: app.notificationToastActive
         && Plasmoid.configuration.notificationPreviewMode === 1
-    readonly property bool previewActive: toast || inlineNotificationActive
+    readonly property bool inlineSystemOsdActive: app.systemOsdPreviewActive
+        && Plasmoid.configuration.captureSystemOsd
+        && Plasmoid.configuration.systemOsdDisplayMode === 0 && !app.notificationToastActive
+    readonly property bool islandSystemOsdActive: app.systemOsdPreviewActive
+        && Plasmoid.configuration.captureSystemOsd
+        && Plasmoid.configuration.systemOsdDisplayMode === 1 && !app.notificationToastActive
+    readonly property string systemOsdLabelText: {
+        const osd = app.systemOsdPreview;
+        if (!osd) return "";
+        const labels = {
+            volume: t.tr("Volume"),
+            brightness: t.tr("Brightness"),
+            microphone: t.tr("Microphone"),
+            keyboard: t.tr("Keyboard backlight")
+        };
+        if (!osd.progress) return osd.text || labels[osd.kind] || "";
+        const percent = Math.round(100 * osd.value / Math.max(1, osd.maximum));
+        return (labels[osd.kind] || "") + " " + percent + "%" + (osd.text ? " · " + osd.text : "");
+    }
+    readonly property real systemOsdWidth: Math.max(restWidth,
+        Math.min(pillHeight * 14, systemOsdLabel.implicitWidth + 2 * pad + pillHeight + gap
+            + (app.systemOsdPreview && app.systemOsdPreview.progress ? 54 * app.uiScale + gap : 0)))
+    readonly property bool previewActive: toast || inlineNotificationActive || inlineSystemOsdActive
     readonly property string notificationText: {
         const n = app.currentNotificationToast;
         if (!n) return "";
@@ -55,9 +77,21 @@ Item {
     readonly property real sideWidth: Math.max(weatherRow.implicitWidth, dateLabel.implicitWidth)
     readonly property real restWidth: timeLabel.implicitWidth + 2 * pad + (eqVisible ? eqWidth + eqGap : 0)
     readonly property real wideWidth: timeLabel.implicitWidth + 2 * (sideWidth + gap) + 2 * pad
+    readonly property string trackPreviewText: app.player
+        ? (app.player.track || "") + (app.player.artist ? " — " + app.player.artist : "") : ""
+    readonly property real trackPreviewWidth: Math.max(wideWidth,
+        Math.min(pillHeight * 14, trackPreviewMetrics.width + 2 * pad
+            + (toastArt.visible ? toastArt.width + gap * 0.5 : 0)))
     readonly property real notificationWidth: Math.max(wideWidth,
         Math.min(pillHeight * 14, notificationLabel.implicitWidth + 2 * pad + pillHeight + gap
                  + (notificationActionButton.visible ? notificationActionButton.width + gap * 0.5 : 0)))
+
+    TextMetrics {
+        id: trackPreviewMetrics
+        text: island.trackPreviewText
+        font.pixelSize: island.fontSize
+        font.weight: Font.DemiBold
+    }
 
     // By default the slot follows the pill: as narrow as the time at rest, growing as the pill
     // springs open. With "reserve space" it is always as wide as the open pill, so neighbouring
@@ -192,16 +226,19 @@ Item {
         id: pill
         anchors.centerIn: parent
         height: island.pillHeight
-        width: island.wide ? Math.max(island.wideWidth, island.inlineNotificationActive ? island.notificationWidth : 0)
+        width: island.wide
+            ? Math.max(island.wideWidth, island.inlineNotificationActive ? island.notificationWidth
+                : island.inlineSystemOsdActive ? island.systemOsdWidth : 0)
             : island.inlineNotificationActive ? island.notificationWidth
-            : island.toast ? island.wideWidth : island.restWidth
+            : island.inlineSystemOsdActive ? island.systemOsdWidth
+            : island.toast ? island.trackPreviewWidth : island.restWidth
         radius: height / 2
         color: island.bare ? "transparent"
             : island.app.glassBackground ? island.app.glassColor : "black"
         border.width: island.bare ? 0 : 1
         border.color: island.app.glassBackground ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.16)
         clip: true
-        opacity: island.notificationPopup.visible ? 0 : 1
+        opacity: island.notificationPopup.visible || island.systemOsdPopup.visible ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
         Behavior on width {
@@ -297,7 +334,7 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth,
-                                island.wideWidth - 2 * island.pad - (toastArt.visible ? toastArt.width + parent.spacing : 0))
+                                island.trackPreviewWidth - 2 * island.pad - (toastArt.visible ? toastArt.width + parent.spacing : 0))
                 elide: Text.ElideRight
                 textFormat: Text.StyledText
                 text: {
@@ -376,6 +413,58 @@ Item {
             }
         }
 
+        Row {
+            id: systemOsdContent
+            anchors.centerIn: parent
+            z: 3
+            spacing: island.gap * 0.55
+            opacity: island.inlineSystemOsdActive ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+            Kirigami.Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                width: island.pillHeight - 8
+                height: width
+                source: island.app.systemOsdPreview ? island.app.systemOsdPreview.icon : ""
+                color: island.mainColor
+            }
+            Text {
+                id: systemOsdLabel
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(0, Math.min(implicitWidth, island.systemOsdWidth - 2 * island.pad
+                    - (island.pillHeight - 8) - parent.spacing
+                    - (systemOsdProgress.visible ? systemOsdProgress.width + parent.spacing : 0)))
+                text: island.systemOsdLabelText
+                color: island.mainColor
+                font.pixelSize: island.fontSize
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+                maximumLineCount: 1
+            }
+            Item {
+                id: systemOsdProgress
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !!island.app.systemOsdPreview && island.app.systemOsdPreview.progress
+                width: visible ? 54 * island.app.uiScale : 0
+                height: 4 * island.app.uiScale
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: height / 2
+                    color: "#55555d"
+                }
+                Rectangle {
+                    height: parent.height
+                    width: parent.width * (island.app.systemOsdPreview
+                        ? Math.max(0, Math.min(1, island.app.systemOsdPreview.value
+                            / Math.max(1, island.app.systemOsdPreview.maximum))) : 0)
+                    radius: height / 2
+                    color: island.mainColor
+                }
+            }
+        }
+
         // Ctrl+scroll resizes the pill (saved to the widget settings).
         WheelHandler {
             acceptedModifiers: Qt.ControlModifier
@@ -410,7 +499,9 @@ Item {
         location: Plasmoid.location
         type: PlasmaCore.Dialog.AppletPopup
         backgroundHints: PlasmaCore.Dialog.NoBackground
-        flags: Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+        flags: Qt.WindowDoesNotAcceptFocus
+            | (island.app.keepPlayerOpen && !island.app.systemOsdPreviewActive
+                ? Qt.WindowStaysOnTopHint : 0)
         hideOnWindowDeactivate: !island.app.keepPlayerOpen
         visible: island.app.cardOpen || island.app.keepPlayerOpen
 
@@ -433,12 +524,80 @@ Item {
             id: cardContent
             app: island.app
             mode: island.app.cardMode
-            shown: card.visible && !island.notificationPopup.visible
-            enabled: !island.notificationPopup.visible
-            opacity: island.notificationPopup.visible ? 0 : 1
+            shown: card.visible && !island.notificationPopup.visible && !island.systemOsdPopup.visible
+            enabled: !island.notificationPopup.visible && !island.systemOsdPopup.visible
+            opacity: island.notificationPopup.visible || island.systemOsdPopup.visible ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             onCloseRequested: island.app.hidePlayer()
             onConfigureRequested: island.configure()
+        }
+    }
+
+    PlasmaCore.Dialog {
+        id: systemOsdPopup
+        visualParent: pill
+        location: Plasmoid.location
+        type: PlasmaCore.Dialog.Notification
+        backgroundHints: PlasmaCore.Dialog.NoBackground
+        flags: Qt.WindowDoesNotAcceptFocus
+        hideOnWindowDeactivate: false
+        visible: island.islandSystemOsdActive
+        mainItem: Rectangle {
+            width: Math.round(304 * island.app.uiScale)
+            height: Math.round((island.app.systemOsdPreview
+                && island.app.systemOsdPreview.progress ? 86 : 70) * island.app.uiScale)
+            radius: Math.round(24 * island.app.uiScale)
+            opacity: systemOsdPopup.visible ? 1 : 0
+            scale: systemOsdPopup.visible ? 1 : 0.9
+            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutBack } }
+            color: island.app.glassBackground ? island.app.glassColor : "black"
+            border.width: 1
+            border.color: island.app.glassBackground ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.16)
+
+            Row {
+                anchors.fill: parent
+                anchors.margins: 14 * island.app.uiScale
+                spacing: 12 * island.app.uiScale
+                Kirigami.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 42 * island.app.uiScale
+                    height: width
+                    source: island.app.systemOsdPreview ? island.app.systemOsdPreview.icon : ""
+                    color: "white"
+                }
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - 54 * island.app.uiScale
+                    spacing: 7 * island.app.uiScale
+                    Text {
+                        width: parent.width
+                        text: island.systemOsdLabelText
+                        color: "white"
+                        font.pixelSize: 14 * island.app.uiScale
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    Item {
+                        width: parent.width
+                        height: 4 * island.app.uiScale
+                        visible: !!island.app.systemOsdPreview && island.app.systemOsdPreview.progress
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: height / 2
+                            color: "#55555d"
+                        }
+                        Rectangle {
+                            height: parent.height
+                            width: parent.width * (island.app.systemOsdPreview
+                                ? Math.max(0, Math.min(1, island.app.systemOsdPreview.value
+                                    / Math.max(1, island.app.systemOsdPreview.maximum))) : 0)
+                            radius: height / 2
+                            color: "white"
+                        }
+                    }
+                }
+            }
         }
     }
 

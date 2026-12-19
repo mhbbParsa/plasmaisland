@@ -17,6 +17,10 @@ Item {
     property string currentLyric: ""
     property bool keepOpen: false
     property bool compactMode: false
+    onCurrentLyricChanged: {
+        lyricViewport.scrollX = 0;
+        lyricScroll.restart();
+    }
     signal raiseRequested()
     signal selectPlayer(string id)
     signal keepOpenRequested()
@@ -310,16 +314,50 @@ Item {
             }
         }
 
-        Text {
+        Item {
+            id: lyricViewport
             Layout.fillWidth: true
+            Layout.preferredHeight: lyricText.implicitHeight
             visible: view.currentLyric !== ""
-            text: view.currentLyric
-            color: "#d5bb68"
-            font.pixelSize: Math.round(13 * view.u)
-            font.weight: Font.Medium
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            maximumLineCount: 1
+            clip: true
+            property real scrollX: 0
+            onWidthChanged: lyricScroll.restart()
+
+            Text {
+                id: lyricText
+                x: implicitWidth <= lyricViewport.width
+                    ? Math.max(0, (lyricViewport.width - implicitWidth) / 2) : lyricViewport.scrollX
+                anchors.verticalCenter: parent.verticalCenter
+                width: implicitWidth
+                text: view.currentLyric
+                color: "#d5bb68"
+                font.pixelSize: Math.round(13 * view.u)
+                font.weight: Font.Medium
+                wrapMode: Text.NoWrap
+                elide: Text.ElideNone
+            }
+
+            SequentialAnimation {
+                id: lyricScroll
+                running: lyricViewport.visible && lyricText.implicitWidth > lyricViewport.width + 2
+                loops: Animation.Infinite
+                PauseAnimation { duration: 650 }
+                NumberAnimation {
+                    target: lyricViewport
+                    property: "scrollX"
+                    to: Math.min(0, lyricViewport.width - lyricText.implicitWidth)
+                    duration: Math.max(1000, (lyricText.implicitWidth - lyricViewport.width) * 28)
+                    easing.type: Easing.Linear
+                }
+                PauseAnimation { duration: 650 }
+                NumberAnimation {
+                    target: lyricViewport
+                    property: "scrollX"
+                    to: 0
+                    duration: Math.max(1000, (lyricText.implicitWidth - lyricViewport.width) * 28)
+                    easing.type: Easing.Linear
+                }
+            }
         }
 
         // Controls.

@@ -22,6 +22,8 @@ KCM.SimpleKCM {
     property alias cfg_showTrackToast: toastBox.checked
     property int cfg_trackPreviewMode
     property alias cfg_captureNotifications: notificationBox.checked
+    property alias cfg_captureSystemOsd: systemOsdBox.checked
+    property int cfg_systemOsdDisplayMode
     property int cfg_notificationPreviewMode
     property alias cfg_notificationDuration: notificationDurationBox.value
     property alias cfg_trackPreviewDuration: trackDurationBox.value
@@ -77,6 +79,11 @@ KCM.SimpleKCM {
         ListElement { label: "" }
     }
     ListModel {
+        id: systemOsdDisplayModel
+        ListElement { label: "" }
+        ListElement { label: "" }
+    }
+    ListModel {
         id: backgroundStyleModel
         ListElement { label: "" }
         ListElement { label: "" }
@@ -112,6 +119,8 @@ KCM.SimpleKCM {
         trackPreviewModel.setProperty(1, "label", t.tr("Expanded player"));
         notificationPreviewModel.setProperty(0, "label", t.tr("Morph into notification"));
         notificationPreviewModel.setProperty(1, "label", t.tr("Compact inside the pill"));
+        systemOsdDisplayModel.setProperty(0, "label", t.tr("Compact pill"));
+        systemOsdDisplayModel.setProperty(1, "label", t.tr("Morphing island"));
         backgroundStyleModel.setProperty(0, "label", t.tr("Solid black"));
         backgroundStyleModel.setProperty(1, "label", t.tr("Liquid glass"));
         glassTintModel.setProperty(0, "label", t.tr("Graphite"));
@@ -122,6 +131,7 @@ KCM.SimpleKCM {
         refreshBox(dateBox, () => page.cfg_dateFormat);
         refreshBox(trackPreviewBox, () => page.cfg_trackPreviewMode);
         refreshBox(notificationPreviewBox, () => page.cfg_notificationPreviewMode);
+        refreshBox(systemOsdDisplayBox, () => page.cfg_systemOsdDisplayMode);
         refreshBox(backgroundStyleBox, () => page.cfg_backgroundStyle);
         refreshBox(glassTintBox, () => page.cfg_glassTint);
     }
@@ -310,6 +320,27 @@ KCM.SimpleKCM {
             id: notificationBox
             Kirigami.FormData.label: t.tr("Notifications:")
             text: t.tr("Show new desktop notifications in the island")
+        }
+        QQC2.CheckBox {
+            id: systemOsdBox
+            Kirigami.FormData.label: t.tr("System OSDs:")
+            text: t.tr("Capture volume, mic, brightness, and keyboard backlight OSDs")
+        }
+        QQC2.ComboBox {
+            id: systemOsdDisplayBox
+            Kirigami.FormData.label: t.tr("Captured OSD style:")
+            model: systemOsdDisplayModel
+            textRole: "label"
+            currentIndex: page.cfg_systemOsdDisplayMode
+            enabled: systemOsdBox.checked
+            onActivated: index => page.cfg_systemOsdDisplayMode = index
+        }
+        QQC2.Label {
+            text: t.tr("Uses Plasma's event signals only while capture is enabled; Wi-Fi and Bluetooth are left to Plasma.")
+            opacity: 0.7
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
         }
         QQC2.ComboBox {
             id: notificationPreviewBox

@@ -4,6 +4,7 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.private.mpris as Mpris
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.notificationmanager as NotificationManager
+import org.kde.plasma.workspace.dbus as PlasmaDBus
 
 PlasmoidItem {
     id: root
@@ -291,6 +292,84 @@ PlasmoidItem {
         groupMode: NotificationManager.Notifications.GroupDisabled
     }
     property bool notificationCaptureReady: false
+    property var systemOsdPreview: null
+    readonly property bool systemOsdPreviewActive: systemOsdPreview !== null
+
+    Timer {
+        id: systemOsdTimer
+        interval: 1800
+        onTriggered: root.systemOsdPreview = null
+    }
+
+    Timer {
+        id: systemOsdHideRetry
+        interval: 80
+        repeat: false
+        onTriggered: root.hidePlasmaOsd()
+    }
+
+    PlasmaDBus.SignalWatcher {
+        busType: PlasmaDBus.BusType.Session
+        service: "org.kde.plasmashell"
+        path: "/org/kde/osdService"
+        iface: "org.kde.osdService"
+        enabled: Plasmoid.configuration.captureSystemOsd
+        function dbusosdProgress(icon, value, maximum, additionalText) {
+            root.captureSystemOsdSignal("osdProgress", [icon, value, maximum, additionalText]);
+        }
+        function dbusosdText(icon, text) {
+            root.captureSystemOsdSignal("osdText", [icon, text]);
+        }
+    }
+
+    function captureSystemOsdSignal(member, args) {
+        if (member !== "osdProgress" && member !== "osdText") return;
+        const icon = String(args[0] || "");
+        const text = member === "osdText" ? String(args[1] || "") : String(args[3] || "");
+        const iconLower = icon.toLowerCase();
+        const textLower = text.toLowerCase();
+        const kind = iconLower.indexOf("audio-volume-") === 0 ? "volume"
+            : iconLower === "video-display-brightness" ? "brightness"
+            : iconLower.indexOf("microphone-sensitivity-") === 0 ? "microphone"
+            : iconLower === "input-keyboard-brightness" ? "keyboard"
+            : "";
+        if (!kind) return;
+
+        const preview = {
+            icon: icon,
+            kind: kind,
+            progress: member === "osdProgress",
+            value: member === "osdProgress" ? Number(args[1]) || 0 : 0,
+            maximum: member === "osdProgress" ? Number(args[2]) || 100 : 100,
+            text: text
+        };
+        systemOsdPreview = preview;
+        systemOsdTimer.restart();
+
+        // Replace Plasma's centered OSD with the selected preview style.
+        hidePlasmaOsd();
+        // The OSD signal is emitted immediately before Plasma shows its window. Retry once
+        // after that method finishes so a fast first hide cannot race the show.
+        systemOsdHideRetry.restart();
+    }
+
+    function hidePlasmaOsd() {
+        const reply = PlasmaDBus.SessionBus.asyncCall(PlasmaDBus.dbusMessage({
+                service: "org.kde.plasmashell",
+                path: "/org/kde/osdService",
+                iface: "org.kde.osdService",
+                member: "hide",
+                arguments: []
+        }));
+        if (reply) {
+            reply.finished.connect(() => {
+                if (reply.isError) console.warn("PlasmaIsland: could not hide Plasma OSD:", reply.error.message);
+                reply.destroy();
+            });
+        } else {
+            console.warn("PlasmaIsland: could not send Plasma OSD hide request");
+        }
+    }
     property var seenNotifications: ({})
     property var notificationQueue: []
     property var currentNotificationToast: null
