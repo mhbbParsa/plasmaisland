@@ -223,6 +223,7 @@ PlasmoidItem {
     function selectPlayer(id) { mpris.currentIndex = parseInt(id, 10); }
     property var lyrics: []
     property string lyricsKey: ""
+    readonly property bool lyricsAvailable: Plasmoid.configuration.lyricsEnabled && !!player && lyrics.length > 0
     readonly property string currentLyric: {
         if (!Plasmoid.configuration.lyricsEnabled || !player || !lyrics.length) return "";
         const position = player.position || 0;

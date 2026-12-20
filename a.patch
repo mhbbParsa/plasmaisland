@@ -1,0 +1,123 @@
+diff --git a/package/contents/ui/PlayerView.qml b/package/contents/ui/PlayerView.qml
+index 187edd5..640d53e 100644
+--- a/package/contents/ui/PlayerView.qml
++++ b/package/contents/ui/PlayerView.qml
+@@ -18,10 +18,6 @@ Item {
+     // through instrumental gaps so the controls below do not move.
+     property bool lyricsAvailable: false
+     property bool keepOpen: false
+-    onCurrentLyricChanged: {
+-        lyricViewport.scrollX = 0;
+-        lyricScroll.restart();
+-    }
+     signal selectPlayer(string id)
+     signal keepOpenRequested()
+     signal compactRequested()
+@@ -183,6 +179,49 @@ Item {
+             }
+         }
+ 
++        // Synced lyric. Sits above the progress bar. Long lines wrap onto a second line and
++        // shrink a little before eliding, so nothing scrolls; two lines of space are reserved
++        // while the track has lyrics so the layout never moves.
++        Item {
++            id: lyricViewport
++            Layout.fillWidth: true
++            Layout.preferredHeight: Math.ceil(lyricMetrics.height * 2)
++            visible: view.lyricsAvailable || view.currentLyric !== ""
++            clip: true
++
++            FontMetrics {
++                id: lyricMetrics
++                font.pixelSize: Math.round(13 * view.u)
++                font.weight: Font.Medium
++            }
++
++            Text {
++                id: lyricText
++                anchors.fill: parent
++                horizontalAlignment: Text.AlignHCenter
++                verticalAlignment: Text.AlignVCenter
++                text: view.currentLyric
++                color: "#d5bb68"
++                font.pixelSize: Math.round(13 * view.u)
++                font.weight: Font.Medium
++                wrapMode: Text.WordWrap
++                maximumLineCount: 2
++                elide: Text.ElideRight
++                fontSizeMode: Text.Fit
++                minimumPixelSize: Math.max(8, Math.round(10 * view.u))
++                // Quick cross-fade when the line changes.
++                opacity: 1
++                onTextChanged: lyricFade.restart()
++                NumberAnimation {
++                    id: lyricFade
++                    target: lyricText
++                    property: "opacity"
++                    from: 0.25; to: 1
++                    duration: 180
++                }
++            }
++        }
++
+         // Progress: elapsed, bar (click or drag to seek), total.
+         RowLayout {
+             Layout.fillWidth: true
+@@ -252,57 +291,6 @@ Item {
+             }
+         }
+ 
+-        Item {
+-            id: lyricViewport
+-            Layout.fillWidth: true
+-            Layout.preferredHeight: lyricMetrics.height
+-            visible: view.lyricsAvailable || view.currentLyric !== ""
+-            clip: true
+-            property real scrollX: 0
+-            onWidthChanged: lyricScroll.restart()
+-
+-            FontMetrics {
+-                id: lyricMetrics
+-                font: lyricText.font
+-            }
+-
+-            Text {
+-                id: lyricText
+-                x: implicitWidth <= lyricViewport.width
+-                    ? Math.max(0, (lyricViewport.width - implicitWidth) / 2) : lyricViewport.scrollX
+-                anchors.verticalCenter: parent.verticalCenter
+-                width: implicitWidth
+-                text: view.currentLyric
+-                color: "#d5bb68"
+-                font.pixelSize: Math.round(13 * view.u)
+-                font.weight: Font.Medium
+-                wrapMode: Text.NoWrap
+-                elide: Text.ElideNone
+-            }
+-
+-            SequentialAnimation {
+-                id: lyricScroll
+-                running: lyricViewport.visible && lyricText.implicitWidth > lyricViewport.width + 2
+-                loops: Animation.Infinite
+-                PauseAnimation { duration: 650 }
+-                NumberAnimation {
+-                    target: lyricViewport
+-                    property: "scrollX"
+-                    to: Math.min(0, lyricViewport.width - lyricText.implicitWidth)
+-                    duration: Math.max(1000, (lyricText.implicitWidth - lyricViewport.width) * 28)
+-                    easing.type: Easing.Linear
+-                }
+-                PauseAnimation { duration: 650 }
+-                NumberAnimation {
+-                    target: lyricViewport
+-                    property: "scrollX"
+-                    to: 0
+-                    duration: Math.max(1000, (lyricText.implicitWidth - lyricViewport.width) * 28)
+-                    easing.type: Easing.Linear
+-                }
+-            }
+-        }
+-
+         // Controls.
+         RowLayout {
+             Layout.fillWidth: true
