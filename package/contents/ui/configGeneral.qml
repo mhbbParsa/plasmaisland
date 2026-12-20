@@ -19,6 +19,7 @@ KCM.SimpleKCM {
     property alias cfg_useCustomGlassTint: customGlassTintBox.checked
     property alias cfg_customGlassTint: customGlassTintField.text
     property alias cfg_size: sizeBox.value
+    property int cfg_windowOrder
     property alias cfg_showTrackToast: toastBox.checked
     property int cfg_trackPreviewMode
     property alias cfg_captureNotifications: notificationBox.checked
@@ -61,6 +62,15 @@ KCM.SimpleKCM {
         id: dateModel
         ListElement { label: "" }
         ListElement { label: "" }
+        ListElement { label: "" }
+        ListElement { label: "" }
+        ListElement { label: "" }
+        ListElement { label: "" }
+        ListElement { label: "" }
+        ListElement { label: "" }
+    }
+    ListModel {
+        id: windowOrderModel
         ListElement { label: "" }
         ListElement { label: "" }
         ListElement { label: "" }
@@ -116,6 +126,12 @@ KCM.SimpleKCM {
         }
         dateModel.setProperty(6, "label", t.tr("System short date") + " (" + loc.toString(now, Locale.ShortFormat) + ")");
         dateModel.setProperty(7, "label", t.tr("Custom"));
+        const wName = {weather: t.tr("Weather"), time: t.tr("Clock"), date: t.tr("Date")};
+        const orders = [["weather", "time", "date"], ["date", "time", "weather"], ["time", "weather", "date"],
+                        ["time", "date", "weather"], ["weather", "date", "time"], ["date", "weather", "time"]];
+        for (let i = 0; i < orders.length; ++i) {
+            windowOrderModel.setProperty(i, "label", orders[i].map(k => wName[k]).join("  ·  "));
+        }
         trackPreviewModel.setProperty(0, "label", t.tr("Pill preview"));
         trackPreviewModel.setProperty(1, "label", t.tr("Expanded player"));
         trackPreviewModel.setProperty(2, "label", t.tr("Compact player"));
@@ -131,6 +147,7 @@ KCM.SimpleKCM {
         refreshBox(languageBox, () => Math.max(0, page.languageCodes.indexOf(page.cfg_language)));
         refreshBox(clockBox, () => page.cfg_clockFormat);
         refreshBox(dateBox, () => page.cfg_dateFormat);
+        refreshBox(windowOrderBox, () => page.cfg_windowOrder);
         refreshBox(trackPreviewBox, () => page.cfg_trackPreviewMode);
         refreshBox(notificationPreviewBox, () => page.cfg_notificationPreviewMode);
         refreshBox(systemOsdDisplayBox, () => page.cfg_systemOsdDisplayMode);
@@ -174,6 +191,21 @@ KCM.SimpleKCM {
             text: t.tr("Tip: hold Ctrl and scroll over the pill to resize it live.")
             opacity: 0.7
             font: Kirigami.Theme.smallFont
+        }
+        QQC2.ComboBox {
+            id: windowOrderBox
+            Kirigami.FormData.label: t.tr("Window order:")
+            model: windowOrderModel
+            textRole: "label"
+            currentIndex: page.cfg_windowOrder
+            onActivated: index => page.cfg_windowOrder = index
+        }
+        QQC2.Label {
+            text: t.tr("Left, centre and right of the expanded pill. Each opens its own window; the clock always returns to the centre when the pill is idle.")
+            opacity: 0.7
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
         }
         QQC2.CheckBox {
             id: transparentBox
