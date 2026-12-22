@@ -92,9 +92,12 @@ Item {
         const edge = half - centerWidth / 2;
         return slot === 0 ? edge / 2 : pill.width - edge / 2;
     }
-    // 0 while idle (clock in the middle), 1 once expanded (items in their slots).
-    property real spread: wide ? 1 : 0
-    Behavior on spread { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+    // 0 while idle (clock in the middle), 1 once expanded (items in their slots). Derived from the
+    // pill's animated width, so everything moves on one curve and nothing drifts against the pill.
+    readonly property real spread: {
+        const lo = timeLabel.implicitWidth + 2 * pad;
+        return wideWidth > lo ? Math.max(0, Math.min(1, (pill.width - lo) / (wideWidth - lo))) : (wide ? 1 : 0);
+    }
 
     // Both sides reserve the wider of the two, so the middle item stays dead centre.
     readonly property real centerWidth: itemWidth(slotItems[1])
@@ -279,7 +282,7 @@ Item {
         clip: true
 
         Behavior on width {
-            SpringAnimation { spring: 3.5; damping: 0.32; epsilon: 0.3 }
+            NumberAnimation { duration: 210; easing.type: Easing.OutCubic }
         }
 
         Text {
@@ -289,8 +292,8 @@ Item {
             property real eqShift: island.eqVisible ? -(island.eqWidth + island.eqGap) / 2 : 0
             Behavior on eqShift { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             // Idle: centred. Expanded: glides to its slot.
-            x: island.slotCenter(1) * (1 - island.spread)
-               + island.slotCenter(island.slotOf("time")) * island.spread - width / 2 + eqShift
+            x: Math.round(island.slotCenter(1) * (1 - island.spread)
+               + island.slotCenter(island.slotOf("time")) * island.spread - width / 2 + eqShift)
             text: island.app.timeText
             color: island.mainColor
             font.pixelSize: island.fontSize
@@ -314,7 +317,7 @@ Item {
 
         Row {
             id: weatherRow
-            x: island.slotCenter(island.slotOf("weather")) - width / 2
+            x: Math.round(island.slotCenter(island.slotOf("weather")) - width / 2)
             anchors.verticalCenter: parent.verticalCenter
             spacing: Math.round(island.fontSize * 0.35)
             opacity: island.wide && !island.previewActive ? 1 : 0
@@ -338,7 +341,7 @@ Item {
 
         Text {
             id: dateLabel
-            x: island.slotCenter(island.slotOf("date")) - width / 2
+            x: Math.round(island.slotCenter(island.slotOf("date")) - width / 2)
             anchors.verticalCenter: parent.verticalCenter
             text: island.app.dateText
             color: island.sideColor
