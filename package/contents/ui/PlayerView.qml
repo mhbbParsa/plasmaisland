@@ -224,15 +224,36 @@ Item {
 
         // Progress: elapsed, bar (click or drag to seek), total.
         RowLayout {
+            id: progressRow
             Layout.fillWidth: true
             spacing: 8 * view.u
             visible: !!view.player && view.player.length > 0
 
-            // While dragging, show where the drop will land instead of the live position.
-            readonly property real fraction: seekArea.pressed
-                ? seekArea.dragFraction
-                : (view.player && view.player.length > 0
-                   ? Math.min(1, Math.max(0, view.player.position / view.player.length)) : 0)
+            // While dragging, show where the drop will land instead of the live position. After the
+            // release keep showing it until the player reports the new position (it lags by up to
+            // a second), otherwise the bar snaps back to the old spot before jumping forward again.
+            property real pendingFraction: -1
+            readonly property real liveFraction: view.player && view.player.length > 0
+                ? Math.min(1, Math.max(0, view.player.position / view.player.length)) : 0
+            readonly property real fraction: seekArea.pressed ? seekArea.dragFraction
+                : pendingFraction >= 0 ? pendingFraction : liveFraction
+
+            Timer {
+                id: seekSettle
+                property int elapsed: 0
+                interval: 100
+                repeat: true
+                onTriggered: {
+                    elapsed += interval;
+                    const row = progressRow;
+                    const caughtUp = Math.abs(row.liveFraction - row.pendingFraction)
+                        * (view.player ? view.player.length : 0) < 1500000;   // within 1.5 s (µs)
+                    if (caughtUp || elapsed >= 2500) {
+                        row.pendingFraction = -1;
+                        stop();
+                    }
+                }
+            }
 
             Text {
                 text: view.formatTime(parent.fraction * (view.player ? view.player.length : 0))
@@ -246,8 +267,10 @@ Item {
                 implicitHeight: 14 * view.u   // taller than the bar, so it's easy to hit
 
                 Rectangle {
+                    id: bar
                     anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 12 * view.u
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width - 12 * view.u
                     height: (seekArea.containsMouse || seekArea.pressed ? 6 : 4) * view.u
                     radius: height / 2
                     color: "#333338"
@@ -269,7 +292,8 @@ Item {
                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                     property real dragFraction: 0
                     function fractionAt(x) {
-                        return Math.min(1, Math.max(0, x / width));
+                        // Map against the drawn bar (inset from the hit area), not the whole area.
+                        return Math.min(1, Math.max(0, (x - bar.x) / bar.width));
                     }
                     onPressed: mouse => dragFraction = fractionAt(mouse.x)
                     onPositionChanged: mouse => {
@@ -280,6 +304,9 @@ Item {
                     onReleased: mouse => {
                         dragFraction = fractionAt(mouse.x);
                         view.player.position = Math.round(dragFraction * view.player.length);
+                        progressRow.pendingFraction = dragFraction;
+                        seekSettle.elapsed = 0;
+                        seekSettle.restart();
                     }
                 }
             }

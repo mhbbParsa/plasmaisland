@@ -1,58 +1,56 @@
-diff --git a/package/contents/ui/Island.qml b/package/contents/ui/Island.qml
-index bcb0de0..9e5cc86 100644
---- a/package/contents/ui/Island.qml
-+++ b/package/contents/ui/Island.qml
-@@ -92,9 +92,12 @@ Item {
-         const edge = half - centerWidth / 2;
-         return slot === 0 ? edge / 2 : pill.width - edge / 2;
-     }
--    // 0 while idle (clock in the middle), 1 once expanded (items in their slots).
--    property real spread: wide ? 1 : 0
--    Behavior on spread { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-+    // 0 while idle (clock in the middle), 1 once expanded (items in their slots). Derived from the
-+    // pill's animated width, so everything moves on one curve and nothing drifts against the pill.
-+    readonly property real spread: {
-+        const lo = timeLabel.implicitWidth + 2 * pad;
-+        return wideWidth > lo ? Math.max(0, Math.min(1, (pill.width - lo) / (wideWidth - lo))) : (wide ? 1 : 0);
-+    }
+diff --git a/package/contents/ui/PlayerView.qml b/package/contents/ui/PlayerView.qml
+index 3931b5d..0b9e551 100644
+--- a/package/contents/ui/PlayerView.qml
++++ b/package/contents/ui/PlayerView.qml
+@@ -224,15 +224,36 @@ Item {
  
-     // Both sides reserve the wider of the two, so the middle item stays dead centre.
-     readonly property real centerWidth: itemWidth(slotItems[1])
-@@ -279,7 +282,7 @@ Item {
-         clip: true
+         // Progress: elapsed, bar (click or drag to seek), total.
+         RowLayout {
++            id: progressRow
+             Layout.fillWidth: true
+             spacing: 8 * view.u
+             visible: !!view.player && view.player.length > 0
  
-         Behavior on width {
--            SpringAnimation { spring: 3.5; damping: 0.32; epsilon: 0.3 }
-+            NumberAnimation { duration: 210; easing.type: Easing.OutCubic }
-         }
+-            // While dragging, show where the drop will land instead of the live position.
+-            readonly property real fraction: seekArea.pressed
+-                ? seekArea.dragFraction
+-                : (view.player && view.player.length > 0
+-                   ? Math.min(1, Math.max(0, view.player.position / view.player.length)) : 0)
++            // While dragging, show where the drop will land instead of the live position. After the
++            // release keep showing it until the player reports the new position (it lags by up to
++            // a second), otherwise the bar snaps back to the old spot before jumping forward again.
++            property real pendingFraction: -1
++            readonly property real liveFraction: view.player && view.player.length > 0
++                ? Math.min(1, Math.max(0, view.player.position / view.player.length)) : 0
++            readonly property real fraction: seekArea.pressed ? seekArea.dragFraction
++                : pendingFraction >= 0 ? pendingFraction : liveFraction
++
++            Timer {
++                id: seekSettle
++                property int elapsed: 0
++                interval: 100
++                repeat: true
++                onTriggered: {
++                    elapsed += interval;
++                    const row = progressRow;
++                    const caughtUp = Math.abs(row.liveFraction - row.pendingFraction)
++                        * (view.player ? view.player.length : 0) < 1500000;   // within 1.5 s (µs)
++                    if (caughtUp || elapsed >= 2500) {
++                        row.pendingFraction = -1;
++                        stop();
++                    }
++                }
++            }
  
-         Text {
-@@ -289,8 +292,8 @@ Item {
-             property real eqShift: island.eqVisible ? -(island.eqWidth + island.eqGap) / 2 : 0
-             Behavior on eqShift { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-             // Idle: centred. Expanded: glides to its slot.
--            x: island.slotCenter(1) * (1 - island.spread)
--               + island.slotCenter(island.slotOf("time")) * island.spread - width / 2 + eqShift
-+            x: Math.round(island.slotCenter(1) * (1 - island.spread)
-+               + island.slotCenter(island.slotOf("time")) * island.spread - width / 2 + eqShift)
-             text: island.app.timeText
-             color: island.mainColor
-             font.pixelSize: island.fontSize
-@@ -314,7 +317,7 @@ Item {
- 
-         Row {
-             id: weatherRow
--            x: island.slotCenter(island.slotOf("weather")) - width / 2
-+            x: Math.round(island.slotCenter(island.slotOf("weather")) - width / 2)
-             anchors.verticalCenter: parent.verticalCenter
-             spacing: Math.round(island.fontSize * 0.35)
-             opacity: island.wide && !island.previewActive ? 1 : 0
-@@ -338,7 +341,7 @@ Item {
- 
-         Text {
-             id: dateLabel
--            x: island.slotCenter(island.slotOf("date")) - width / 2
-+            x: Math.round(island.slotCenter(island.slotOf("date")) - width / 2)
-             anchors.verticalCenter: parent.verticalCenter
-             text: island.app.dateText
-             color: island.sideColor
+             Text {
+                 text: view.formatTime(parent.fraction * (view.player ? view.player.length : 0))
+@@ -283,6 +304,9 @@ Item {
+                     onReleased: mouse => {
+                         dragFraction = fractionAt(mouse.x);
+                         view.player.position = Math.round(dragFraction * view.player.length);
++                        progressRow.pendingFraction = dragFraction;
++                        seekSettle.elapsed = 0;
++                        seekSettle.restart();
+                     }
+                 }
+             }
