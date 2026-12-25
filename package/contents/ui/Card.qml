@@ -12,6 +12,15 @@ Item {
     required property var app      // the PlasmoidItem (player, weather, now, worldClocks, ...)
     property string mode: "player"
     property bool shown: false     // true while the dialog is open
+    // True while the pointer is over the card or a button is held on it.
+    readonly property bool interacting: cardHover.hovered || cardPress.pressed
+    signal userPressed()
+    HoverHandler { id: cardHover }
+    TapHandler {
+        id: cardPress
+        acceptedButtons: Qt.AllButtons
+        onPressedChanged: if (pressed) card.userPressed()
+    }
     signal closeRequested()
     signal configureRequested()
     Translator { id: t; language: card.app.language }
@@ -21,8 +30,10 @@ Item {
     readonly property Item current: mode === "weather" ? weatherView
                                   : mode === "calendar" ? calendarView : playerView
 
-    width: app.compactPlayer ? Math.round(300 * u) : current.implicitWidth
-    height: app.compactPlayer ? Math.round(72 * u) : topGap + current.implicitHeight
+    // Transparent margin left, right and below the shape so the springy pop-in isn't cut off.
+    readonly property int pad: Math.round(14 * u)
+    width: (app.compactPlayer ? Math.round(300 * u) : current.implicitWidth) + 2 * pad
+    height: (app.compactPlayer ? Math.round(72 * u) : topGap + current.implicitHeight) + pad
 
     function popIn() {
         if (app.player) {
@@ -33,9 +44,10 @@ Item {
 
     Rectangle {
         id: shape
+        x: card.pad
         y: card.topGap
-        width: parent.width
-        height: parent.height - card.topGap
+        width: parent.width - 2 * card.pad
+        height: parent.height - card.topGap - card.pad
         radius: 24 * card.u
         color: card.app.glassBackground ? card.app.glassColor : "black"
         border.width: card.app.glassBackground ? 0 : 1

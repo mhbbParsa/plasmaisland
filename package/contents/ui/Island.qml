@@ -192,11 +192,32 @@ Item {
         id: expandedPreviewTimer
         interval: Plasmoid.configuration.trackPreviewDuration * 1000
         onTriggered: {
+            // Never close the card under the pointer; leaving it restarts this timer.
+            if (cardContent.interacting) return;
             if (island.previewOpenedCard && !island.app.keepPlayerOpen) {
                 island.app.cardOpen = false;
                 island.app.compactPlayer = false;
             }
             island.previewOpenedCard = false;
+        }
+    }
+    // The user clicked the self-opened preview: it is theirs now, exactly as if they had opened it,
+    // so it stays until they click somewhere else (no timer).
+    function takeOverPreview() {
+        if (!previewOpenedCard && !app.cardUnfocused) return;
+        expandedPreviewTimer.stop();
+        previewOpenedCard = false;
+        if (app.cardUnfocused) {
+            app.cardUnfocused = false;   // back to a normal, focusable popup
+            Qt.callLater(function () { card.requestActivate(); });   // so a click elsewhere closes it
+        }
+    }
+    Connections {
+        target: cardContent
+        function onInteractingChanged() {
+            if (!island.previewOpenedCard) return;
+            if (cardContent.interacting) expandedPreviewTimer.stop();
+            else expandedPreviewTimer.restart();
         }
     }
     Connections {
@@ -577,6 +598,7 @@ Item {
             enabled: !island.app.notificationCardSuppressed && !systemOsdPopup.visible
             opacity: island.app.notificationCardSuppressed || systemOsdPopup.visible ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            onUserPressed: island.takeOverPreview()
             onCloseRequested: island.app.hidePlayer()
             onConfigureRequested: island.configure()
         }
@@ -591,7 +613,15 @@ Item {
         flags: Qt.WindowDoesNotAcceptFocus
         hideOnWindowDeactivate: false
         visible: island.islandSystemOsdActive
-        mainItem: Rectangle {
+        mainItem: Item {
+            // Transparent margin so the pop-in overshoot isn't cut off at the window edge.
+            readonly property real pad: Math.round(10 * island.app.uiScale)
+            width: osdSurface.width + 2 * pad
+            height: osdSurface.height + 2 * pad
+            Rectangle {
+                anchors.centerIn: parent
+                id: osdSurface
+
             width: Math.round(304 * island.app.uiScale)
             height: Math.round((island.app.systemOsdPreview
                 && island.app.systemOsdPreview.progress ? 86 : 70) * island.app.uiScale)
@@ -648,6 +678,7 @@ Item {
                 }
             }
         }
+        }
     }
 
     PlasmaCore.Dialog {
@@ -660,7 +691,14 @@ Item {
         hideOnWindowDeactivate: false
         visible: island.app.notificationToastActive
             && Plasmoid.configuration.notificationPreviewMode === 0
-        mainItem: Rectangle {
+        mainItem: Item {
+            // Transparent margin so the pop-in overshoot isn't cut off at the window edge.
+            readonly property real pad: Math.round(10 * island.app.uiScale)
+            width: notificationSurface.width + 2 * pad
+            height: notificationSurface.height + 2 * pad
+            Rectangle {
+                anchors.centerIn: parent
+
             id: notificationSurface
             width: Math.round(340 * island.app.uiScale)
             height: Math.round((island.app.currentNotificationToast
@@ -767,6 +805,7 @@ Item {
                     }
                 }
             }
+        }
         }
     }
 }
