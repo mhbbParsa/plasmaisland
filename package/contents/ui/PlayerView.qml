@@ -17,6 +17,7 @@ Item {
     // True when the current track has synced lyrics; keeps the lyric row's space reserved
     // through instrumental gaps so the controls below do not move.
     property bool lyricsAvailable: false
+    property string nextLyric: ""   // upcoming line, shown dimmed while nothing is sung
     property bool keepOpen: false
     signal selectPlayer(string id)
     signal keepOpenRequested()
@@ -195,33 +196,15 @@ Item {
                 font.weight: Font.Medium
             }
 
-            // Shown when the track has lyrics but nothing is sung at this point: a pulsing row of notes.
-            Text {
-                id: gapIndicator
-                anchors.fill: parent
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                visible: view.lyricsAvailable && view.currentLyric === ""
-                text: "\u266a  \u266b  \u266a"
-                color: "#d5bb68"
-                font.pixelSize: Math.round(18 * view.u)
-                font.letterSpacing: 2 * view.u
-                opacity: 0.5
-                SequentialAnimation on opacity {
-                    running: gapIndicator.visible
-                    loops: Animation.Infinite
-                    NumberAnimation { from: 0.4; to: 0.95; duration: 900; easing.type: Easing.InOutSine }
-                    NumberAnimation { from: 0.95; to: 0.4; duration: 900; easing.type: Easing.InOutSine }
-                }
-            }
-
             Text {
                 id: lyricText
                 anchors.fill: parent
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                text: view.currentLyric
-                color: "#d5bb68"
+                // While nothing is sung, preview the next line dimmed; it turns gold when it starts.
+                text: view.currentLyric !== "" ? view.currentLyric : view.nextLyric
+                color: view.currentLyric !== "" ? "#d5bb68" : "#66666d"
+                Behavior on color { ColorAnimation { duration: 220 } }
                 font.pixelSize: Math.round(13 * view.u)
                 font.weight: Font.Medium
                 wrapMode: Text.WordWrap

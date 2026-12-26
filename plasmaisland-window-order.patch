@@ -1,34 +1,76 @@
+diff --git a/package/contents/ui/Card.qml b/package/contents/ui/Card.qml
+index 1b86f64..408cd5d 100644
+--- a/package/contents/ui/Card.qml
++++ b/package/contents/ui/Card.qml
+@@ -80,6 +80,7 @@ Item {
+             currentPlayerId: card.app.currentPlayerId
+             currentLyric: card.app.currentLyric
+             lyricsAvailable: card.app.lyricsAvailable
++            nextLyric: card.app.nextLyric
+             keepOpen: card.app.keepPlayerOpen
+             onSelectPlayer: id => card.app.selectPlayer(id)
+             onKeepOpenRequested: card.app.toggleKeepPlayerOpen()
 diff --git a/package/contents/ui/PlayerView.qml b/package/contents/ui/PlayerView.qml
-index a2f9c12..a1ec4e8 100644
+index a1ec4e8..500193b 100644
 --- a/package/contents/ui/PlayerView.qml
 +++ b/package/contents/ui/PlayerView.qml
-@@ -195,24 +195,18 @@ Item {
+@@ -17,6 +17,7 @@ Item {
+     // True when the current track has synced lyrics; keeps the lyric row's space reserved
+     // through instrumental gaps so the controls below do not move.
+     property bool lyricsAvailable: false
++    property string nextLyric: ""   // upcoming line, shown dimmed while nothing is sung
+     property bool keepOpen: false
+     signal selectPlayer(string id)
+     signal keepOpenRequested()
+@@ -195,27 +196,15 @@ Item {
                  font.weight: Font.Medium
              }
  
--            // Shown when the track has lyrics but nothing is sung at this point: a pulsing row of notes.
-+            // Shown when the track has lyrics but nothing is sung at this point.
+-            // Shown when the track has lyrics but nothing is sung at this point.
+-            Text {
+-                id: gapIndicator
+-                anchors.fill: parent
+-                horizontalAlignment: Text.AlignHCenter
+-                verticalAlignment: Text.AlignVCenter
+-                visible: view.lyricsAvailable && view.currentLyric === ""
+-                text: "\u00b7  \u00b7  \u00b7"
+-                color: "#d5bb68"
+-                opacity: 0.8
+-                font.pixelSize: Math.round(22 * view.u)
+-                font.bold: true
+-            }
+-
              Text {
-                 id: gapIndicator
+                 id: lyricText
                  anchors.fill: parent
                  horizontalAlignment: Text.AlignHCenter
                  verticalAlignment: Text.AlignVCenter
-                 visible: view.lyricsAvailable && view.currentLyric === ""
--                text: "\u266a  \u266b  \u266a"
-+                text: "\u00b7  \u00b7  \u00b7"
-                 color: "#d5bb68"
--                font.pixelSize: Math.round(18 * view.u)
--                font.letterSpacing: 2 * view.u
--                opacity: 0.5
--                SequentialAnimation on opacity {
--                    running: gapIndicator.visible
--                    loops: Animation.Infinite
--                    NumberAnimation { from: 0.4; to: 0.95; duration: 900; easing.type: Easing.InOutSine }
--                    NumberAnimation { from: 0.95; to: 0.4; duration: 900; easing.type: Easing.InOutSine }
--                }
-+                opacity: 0.8
-+                font.pixelSize: Math.round(22 * view.u)
-+                font.bold: true
-             }
- 
-             Text {
+-                text: view.currentLyric
+-                color: "#d5bb68"
++                // While nothing is sung, preview the next line dimmed; it turns gold when it starts.
++                text: view.currentLyric !== "" ? view.currentLyric : view.nextLyric
++                color: view.currentLyric !== "" ? "#d5bb68" : "#66666d"
++                Behavior on color { ColorAnimation { duration: 220 } }
+                 font.pixelSize: Math.round(13 * view.u)
+                 font.weight: Font.Medium
+                 wrapMode: Text.WordWrap
+diff --git a/package/contents/ui/main.qml b/package/contents/ui/main.qml
+index c7b2601..f34acad 100644
+--- a/package/contents/ui/main.qml
++++ b/package/contents/ui/main.qml
+@@ -231,6 +231,15 @@ PlasmoidItem {
+         for (let i = 0; i < lyrics.length && lyrics[i].time <= position + 300000; ++i) line = lyrics[i].text;
+         return line;
+     }
++    // The upcoming lyric line while nothing is sung (intro, break); empty otherwise or if there is none.
++    readonly property string nextLyric: {
++        if (!lyricsAvailable || currentLyric !== "") return "";
++        const position = (player.position || 0) + 300000;
++        for (let i = 0; i < lyrics.length; ++i) {
++            if (lyrics[i].time > position && lyrics[i].text !== "") return lyrics[i].text;
++        }
++        return "";
++    }
+     Timer { id: lyricsDelay; interval: 700; onTriggered: root.fetchLyrics() }
+     Connections {
+         target: root.player

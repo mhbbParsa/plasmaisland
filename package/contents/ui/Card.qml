@@ -80,6 +80,7 @@ Item {
             currentPlayerId: card.app.currentPlayerId
             currentLyric: card.app.currentLyric
             lyricsAvailable: card.app.lyricsAvailable
+            nextLyric: card.app.nextLyric
             keepOpen: card.app.keepPlayerOpen
             onSelectPlayer: id => card.app.selectPlayer(id)
             onKeepOpenRequested: card.app.toggleKeepPlayerOpen()

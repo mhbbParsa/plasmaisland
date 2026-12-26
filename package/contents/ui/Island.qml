@@ -701,8 +701,7 @@ Item {
 
             id: notificationSurface
             width: Math.round(340 * island.app.uiScale)
-            height: Math.round((island.app.currentNotificationToast
-                && island.app.currentNotificationToast.actions.length ? 110 : 76) * island.app.uiScale)
+            height: Math.round(2 * margin + contentHeight + (hasActions ? 10 * u + buttonHeight : 0))
             radius: Math.round(24 * island.app.uiScale)
             opacity: notificationPopup.visible ? 1 : 0
             scale: notificationPopup.visible ? 1 : 0.88
@@ -712,71 +711,80 @@ Item {
             border.width: 1
             border.color: island.app.glassBackground ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.16)
 
-            Row {
-                id: notificationContent
-                anchors.fill: parent
-                anchors.margins: 12 * island.app.uiScale
-                anchors.bottomMargin: island.app.currentNotificationToast
-                    && island.app.currentNotificationToast.actions.length ? 38 * island.app.uiScale : 12 * island.app.uiScale
-                spacing: 10 * island.app.uiScale
-                Kirigami.Icon {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 36 * island.app.uiScale
-                    height: width
-                    source: island.app.currentNotificationToast
-                        ? island.app.currentNotificationToast.icon : "preferences-desktop-notification"
-                    color: island.app.currentNotificationToast && island.app.currentNotificationToast.accent
-                        ? island.app.currentNotificationToast.accent : "white"
+            // Keep showing the last toast while the bubble fades out, so it doesn't change shape.
+            property var toast: island.app.currentNotificationToast
+            property var shownToast: null
+            onToastChanged: if (toast) shownToast = toast
+            readonly property real u: island.app.uiScale
+            readonly property real margin: 14 * u
+            readonly property real iconSize: 38 * u
+            readonly property real gapX: 12 * u
+            readonly property bool hasActions: !!shownToast && shownToast.actions.length > 0
+            readonly property real contentHeight: Math.max(iconSize, textBlock.implicitHeight)
+            readonly property real buttonHeight: 28 * u
+            readonly property real buttonsY: height - margin - buttonHeight
+
+            Kirigami.Icon {
+                x: notificationSurface.margin
+                y: notificationSurface.margin + (notificationSurface.contentHeight - height) / 2
+                width: notificationSurface.iconSize
+                height: width
+                source: notificationSurface.shownToast
+                    ? notificationSurface.shownToast.icon : "preferences-desktop-notification"
+                color: notificationSurface.shownToast && notificationSurface.shownToast.accent
+                    ? notificationSurface.shownToast.accent : "white"
+            }
+            Column {
+                id: textBlock
+                x: notificationSurface.margin + notificationSurface.iconSize + notificationSurface.gapX
+                y: notificationSurface.margin + (notificationSurface.contentHeight - implicitHeight) / 2
+                width: notificationSurface.width - x - notificationSurface.margin
+                spacing: 2 * notificationSurface.u
+                Text {
+                    width: parent.width
+                    text: notificationSurface.shownToast
+                        ? (notificationSurface.shownToast.title || notificationSurface.shownToast.app || "") : ""
+                    color: "white"
+                    font.pixelSize: 13 * notificationSurface.u
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
                 }
-                Column {
-                    width: parent.width - 48 * island.app.uiScale
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 3 * island.app.uiScale
-                    Text {
-                        width: parent.width
-                        text: island.app.currentNotificationToast
-                            ? (island.app.currentNotificationToast.title || island.app.currentNotificationToast.app || "") : ""
-                        color: "white"
-                        font.pixelSize: 13 * island.app.uiScale
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        width: parent.width
-                        text: island.app.currentNotificationToast
-                            ? String(island.app.currentNotificationToast.body || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : ""
-                        color: "#c8c8c8"
-                        font.pixelSize: 11 * island.app.uiScale
-                        elide: Text.ElideRight
-                        maximumLineCount: 2
-                    }
+                Text {
+                    width: parent.width
+                    visible: text !== ""
+                    text: notificationSurface.shownToast
+                        ? String(notificationSurface.shownToast.body || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : ""
+                    color: "#c8c8c8"
+                    font.pixelSize: 11.5 * notificationSurface.u
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
                 }
             }
             MouseArea {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.right: parent.right
-                height: island.app.currentNotificationToast
-                    && island.app.currentNotificationToast.actions.length
-                    ? parent.height - 38 * island.app.uiScale : parent.height
+                height: notificationSurface.hasActions ? notificationSurface.buttonsY - 4 * notificationSurface.u : parent.height
                 z: 1
                 onClicked: island.app.activateNotificationToast()
             }
+            // Action buttons share the width equally, so the bubble stays balanced.
             Row {
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
+                id: actionRow
+                x: notificationSurface.margin
+                y: notificationSurface.buttonsY
                 z: 2
-                anchors.rightMargin: 12 * island.app.uiScale
-                anchors.bottomMargin: 8 * island.app.uiScale
-                spacing: 6 * island.app.uiScale
-                visible: island.app.currentNotificationToast
-                    && island.app.currentNotificationToast.actions.length > 0
+                width: notificationSurface.width - 2 * notificationSurface.margin
+                spacing: 8 * notificationSurface.u
+                visible: notificationSurface.hasActions
                 Repeater {
-                    model: island.app.currentNotificationToast ? island.app.currentNotificationToast.actions : []
+                    model: notificationSurface.hasActions ? notificationSurface.shownToast.actions : []
                     delegate: Rectangle {
                         required property var modelData
-                        width: Math.min(130 * island.app.uiScale, actionLabel.implicitWidth + 20 * island.app.uiScale)
-                        height: 26 * island.app.uiScale
+                        width: (actionRow.width - actionRow.spacing * (Math.max(1, notificationSurface.shownToast.actions.length) - 1))
+                            / Math.max(1, notificationSurface.shownToast.actions.length)
+                        height: notificationSurface.buttonHeight
                         radius: height / 2
                         color: island.app.glassBackground
                             ? (actionArea.containsMouse ? Qt.lighter(island.app.glassControlColor, 1.25) : island.app.glassControlColor)
@@ -784,12 +792,11 @@ Item {
                         border.width: 1
                         border.color: island.app.glassBackground ? Qt.rgba(1, 1, 1, 0.2) : "#424248"
                         Text {
-                            id: actionLabel
                             anchors.centerIn: parent
-                            width: parent.width - 12 * island.app.uiScale
+                            width: parent.width - 16 * notificationSurface.u
                             text: modelData.label
                             color: "white"
-                            font.pixelSize: 11 * island.app.uiScale
+                            font.pixelSize: 11.5 * notificationSurface.u
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             elide: Text.ElideRight
@@ -797,7 +804,6 @@ Item {
                         MouseArea {
                             id: actionArea
                             anchors.fill: parent
-                            z: 2
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: island.app.activateNotificationAction(modelData.name)
@@ -805,7 +811,7 @@ Item {
                     }
                 }
             }
-        }
+}
         }
     }
 }

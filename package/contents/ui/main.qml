@@ -231,6 +231,15 @@ PlasmoidItem {
         for (let i = 0; i < lyrics.length && lyrics[i].time <= position + 300000; ++i) line = lyrics[i].text;
         return line;
     }
+    // The upcoming lyric line while nothing is sung (intro, break); empty otherwise or if there is none.
+    readonly property string nextLyric: {
+        if (!lyricsAvailable || currentLyric !== "") return "";
+        const position = (player.position || 0) + 300000;
+        for (let i = 0; i < lyrics.length; ++i) {
+            if (lyrics[i].time > position && lyrics[i].text !== "") return lyrics[i].text;
+        }
+        return "";
+    }
     Timer { id: lyricsDelay; interval: 700; onTriggered: root.fetchLyrics() }
     Connections {
         target: root.player
@@ -396,6 +405,9 @@ PlasmoidItem {
             readonly property int row: index
             readonly property var notificationId: model.notificationId
             readonly property bool hasDefaultAction: model.hasDefaultAction || false
+            // Hide Plasma's own popup by marking it dismissed. This is local only: unlike close(),
+            // it does not tell the app the notification is gone, so its action buttons keep working.
+            function dismissPopup() { model.dismissed = true; }
             Component.onCompleted: root.captureNotification(this, model)
         }
     }
@@ -427,10 +439,9 @@ PlasmoidItem {
             icon: model.iconName || model.applicationIconName || "preferences-desktop-notification",
             accent: model.urgency === NotificationManager.Notifications.CriticalUrgency ? "#ff453a" : ""
         }]);
-        // The widget provides its own preview. Dismiss Plasma's original popup immediately
-        // while retaining the notification in this model for its actions and timeout.
-        const idx = notificationIndex(entry);
-        if (idx) notifications.close(idx);
+        // The widget provides its own preview, so hide Plasma's original popup right away. The
+        // notification itself stays alive (not closed) so the app still honours its actions.
+        try { entry.dismissPopup(); } catch (e) { console.warn("PlasmaIsland: could not hide popup:", e); }
         showNextNotification();
     }
     function notificationIndex(entry) {
